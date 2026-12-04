@@ -6,7 +6,6 @@ struct WorkoutDetailSheet: View {
     @Bindable var model: AppModel
     let ref: WorkoutRef
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedStep: Int?
     @State private var zwoDocument: ActivityFileDocument?
     @State private var zwoName = ""
     @State private var exportingZWO = false
@@ -26,17 +25,13 @@ struct WorkoutDetailSheet: View {
                                     Text("Main set: \(main)").ftpText(.subheadline).monospacedDigit()
                                 }
                             }
-                            if let preview = detail.previewPlan {
-                                WorkoutProfileChart(plan: preview, height: 160, selectedStep: $selectedStep, showsAxis: true, showsValues: !detail.needsFTP)
-                                    .padding(.top, 28) // room for the tooltip above the chart
-                            }
                             if detail.needsFTP {
                                 Label("Needs FTP. Take an FTP test or set your FTP to see targets in watts.", systemImage: "info.circle")
                                     .ftpText(.callout).foregroundStyle(Theme.warning)
                             } else if let plan = detail.plan {
                                 ftpNote(detail, plan)
                             }
-                            if let list = detail.plan ?? detail.previewPlan { stepList(list, showValues: !detail.needsFTP) }
+                            if let list = detail.plan ?? detail.previewPlan { WorkoutIntervalsView(plan: list, showValues: !detail.needsFTP) }
                         }
                         .padding(Space.l).frame(maxWidth: 700).frame(maxWidth: .infinity)
                     }
@@ -91,32 +86,5 @@ struct WorkoutDetailSheet: View {
         }
     }
 
-    /// Name, then duration, % FTP and watts in fixed-width columns. Hovering or tapping a row highlights its bar.
-    private func stepList(_ plan: TrainingPlan, showValues: Bool) -> some View {
-        let steps = WorkoutPreview.steps(for: plan, showValues: showValues)
-        return Grid(alignment: .trailing, horizontalSpacing: Space.m, verticalSpacing: 0) {
-            ForEach(steps, id: \.index) { step in
-                GridRow {
-                    HStack(spacing: Space.s) {
-                        RoundedRectangle(cornerRadius: 3).fill(step.zone.map(ZonePalette.color(for:)) ?? Theme.secondary.opacity(0.5))
-                            .frame(width: 12, height: 12).accessibilityHidden(true)
-                        Text(step.name).ftpText(.subheadline)
-                    }.gridColumnAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(step.durationText).frame(minWidth: 44, alignment: .trailing)
-                    if showValues {
-                        Text(step.percentText ?? "").frame(minWidth: 64, alignment: .trailing)
-                        Text(step.wattsText).frame(minWidth: 72, alignment: .trailing)
-                    }
-                }
-                .ftpText(.subheadline).monospacedDigit()
-                .padding(.vertical, Space.s).frame(minHeight: 36)
-                .background(selectedStep == step.index ? Theme.accent.opacity(0.12) : Color.clear)
-                .contentShape(Rectangle())
-                .onHover { selectedStep = $0 ? step.index : (selectedStep == step.index ? nil : selectedStep) }
-                .onTapGesture { selectedStep = selectedStep == step.index ? nil : step.index }
-                .accessibilityElement(children: .ignore).accessibilityLabel(step.spokenText)
-                Divider().gridCellColumns(showValues ? 4 : 2)
-            }
-        }
-    }
+
 }

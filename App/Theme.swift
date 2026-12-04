@@ -98,13 +98,14 @@ struct FTPunkPrimaryButtonStyle: ButtonStyle {
         let palette = PrimaryActionPalette.colors(dark: scheme == .dark)
         configuration.label.ftpText(.headline).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(enabled ? palette.foreground.color : Color.secondary)
+            .hoverForeground(enabled ? palette.foreground.color : Color.secondary)
             .padding(.horizontal, 18).padding(.vertical, 12)
             .frame(minWidth: 44, minHeight: controlSize == .large ? 52 : 44)
-            .background(enabled ? palette.background.color : Color.secondary.opacity(0.15),
+            .hoverSurface(enabled ? palette.background.color : Color.secondary.opacity(0.15),
                         in: Capsule())
             .overlay(Capsule().strokeBorder(Color.primary.opacity(contrast == .increased ? 0.8 : 0), lineWidth: 2))
             .opacity(configuration.isPressed ? 0.85 : 1)
+            .modifier(HoverHighlight(pressed: configuration.isPressed, radius: 100))
     }
 }
 
@@ -115,9 +116,10 @@ struct FTPunkSecondaryButtonStyle: ButtonStyle {
         configuration.label.ftpText(.headline).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true).foregroundStyle(.primary)
             .padding(.horizontal, 18).padding(.vertical, 12).frame(minWidth: 44, minHeight: 44)
-            .background(Theme.raised, in: Capsule())
+            .hoverSurface(Theme.raised, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.text.opacity(contrast == .increased ? 0.8 : 0), lineWidth: 2))
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .modifier(HoverHighlight(pressed: configuration.isPressed, radius: 100))
     }
 }
 

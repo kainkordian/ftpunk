@@ -13,7 +13,7 @@ struct ChecklistRow: View {
     var body: some View {
         if let action {
             Button(action: action) { content(chevron: true) }
-                .buttonStyle(.plain)
+                .buttonStyle(HoverButtonStyle())
                 .accessibilityLabel(title)
                 .accessibilityValue([value, detail].compactMap { $0 }.joined(separator: ". "))
                 .accessibilityAddTraits(.isButton)

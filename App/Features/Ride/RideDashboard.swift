@@ -102,12 +102,7 @@ struct RideDashboard: View {
         let s = m.scale
         return VStack(spacing: m.gap) {
             header(m, phone: false).frame(height: m.headerHeight)
-            if model.rideVisualPlacement == .hero {
-                RideVisualHero(model: model, engine: engine, readout: HeroReadout(target: (engine.targetPower ?? engine.resumeTarget).map(String.init), actual: whole(power), detail: engine.currentStep?.step.name))
-                    .frame(maxHeight: .infinity)
-                HStack(spacing: m.gap) { heartTile(m); cadenceTile(m); thirdTile(m) }.frame(height: m.readingHeight)
-                strip(m).frame(height: m.stripHeight)
-            } else if focus {
+            if focus {
                 HStack(spacing: m.gap) { powerTile(m); cadenceTile(m, hero: true) }.frame(height: 440 * s)
                 HStack(spacing: m.gap) {
                     heartTile(m).frame(maxWidth: .infinity)
@@ -192,8 +187,14 @@ struct RideDashboard: View {
         let caption = free ? "Ride time" : workout ? "Step left" : engine.phase == .cooldown ? "Cool-down left" : "Ramp starts in"
         return DashTile(scale: s, fill: paused ? RideStyle.warning : RideStyle.tile) {
             VStack(alignment: .leading, spacing: 0) {
-                DashCaption(text: paused ? "Paused" : caption, size: m.caption, color: paused ? RideStyle.ground : RideStyle.dim, symbol: paused ? "pause.fill" : "stopwatch")
-                    .frame(height: 68 * s)
+                HStack {
+                    DashCaption(text: paused ? "Paused" : caption, size: m.caption, color: paused ? RideStyle.ground : RideStyle.dim, symbol: paused ? "pause.fill" : "stopwatch")
+                    Spacer(minLength: 0)
+                    if let count = WorkoutStepCount.make(plan: engine.session.training, index: engine.phase == .waiting || !engine.phase.isActive ? nil : engine.currentStep?.index) {
+                        Text(count.text).font(.ftp(30 * s, weight: .bold)).foregroundStyle(paused ? RideStyle.ground : RideStyle.text)
+                            .accessibilityLabel(count.spokenText)
+                    }
+                }.frame(height: 68 * s)
                 if engine.phase == .waiting {
                     Text("Start pedalling").font(.ftp(60 * s)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -300,7 +301,7 @@ struct RideDashboard: View {
                     DashNumber(text: next.map { String(Int((Double($0.watts) * Double(engine.intensity)/100).rounded())) } ?? "—", size: m.reading, color: color, unit: "W", unitSize: 38 * m.scale).frame(maxHeight: .infinity)
                 }
             }
-        }.buttonStyle(.plain).disabled(!engine.canSkipStep || busy)
+        }.buttonStyle(HoverButtonStyle(radius: 32 * m.scale)).disabled(!engine.canSkipStep || busy)
             .accessibilityLabel(next.map { "Next: \($0.name), \(Int((Double($0.watts) * Double(engine.intensity)/100).rounded())) watts, \(DurationFormat.compact($0.seconds).replacingOccurrences(of: " min", with: " minutes").replacingOccurrences(of: " s", with: " seconds")). Skip to it now" } ?? "Last step")
             .accessibilityIdentifier("skip-step").keyboardShortcut(.rightArrow, modifiers: .command)
     }
@@ -324,7 +325,6 @@ struct RideDashboard: View {
                     .font(.ftp(m.caption, weight: .bold)).foregroundStyle(RideStyle.warning).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else if training && (model.previewDashboardMore ?? more) { DashMoreMetrics(session: engine.session, scale: m.scale, more: Binding(get: { model.previewDashboardMore ?? more }, set: { model.previewDashboardMore = nil; more = $0 }), previewReadings: model.previewDashboardReadings) }
-        else if model.rideVisualPlacement == .strip { RideVisualStrip(model: model, engine: engine) }
         else if !training { phaseStrip(m) }
         else {
             DashTile(scale: m.scale, horizontalPadding: 24, verticalPadding: 12) {
@@ -344,7 +344,7 @@ struct RideDashboard: View {
                         }.buttonStyle(DashButtonStyle(scale: m.scale, size: 15, height: 36)).accessibilityIdentifier("dashboard-toggle")
                     }.font(.ftp(22 * m.scale, weight: .bold)).foregroundStyle(RideStyle.dim)
                     if workout, let plan = engine.session.training {
-                        WorkoutProfileChart(plan: plan, intensity: engine.intensity, progressSeconds: engine.trainingElapsed, height: 52 * m.scale,
+                        WorkoutProfileChart(plan: plan, intensity: engine.intensity, currentStep: engine.phase == .waiting || !engine.phase.isActive ? nil : engine.currentStep?.index, progressSeconds: engine.trainingElapsed, height: 52 * m.scale,
                                             heartRate: readingsModel.readings.heartRate, stepHeartRates: readingsModel.readings.stepHeartRates, dashboard: true)
                     } else { LivePowerChart(session: engine.session, showsHeartRate: true, compact: true) }
                 }

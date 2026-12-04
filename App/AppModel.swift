@@ -59,16 +59,6 @@ struct UploadConsent: Identifiable {
     /// The ride cockpit fills the screen. Minimising it leaves the ride running behind the live-ride bar.
     var cockpitPresented = false
     var preflightPath: [RideKind] = []
-    /// How the strip shows in the cockpits. A strip unless the rider chose otherwise; migrated from the earlier on/off
-    /// toggle (and before that `showStelvioASCII`).
-    var rideVisualPlacement = RideVisualPlacement.off {
-        didSet { if !preview { RideVisualPreference.savePlacement(rideVisualPlacement) } }
-    }
-    /// On/off view of `rideVisualPlacement`. Switching on restores the strip.
-    var rideVisualEnabled: Bool {
-        get { rideVisualPlacement != .off }
-        set { rideVisualPlacement = newValue ? (rideVisualPlacement == .off ? .strip : rideVisualPlacement) : .off }
-    }
     var freeRideWatts = 100
     var resistanceLevel = 0
     let catalog: WorkoutCatalog
@@ -105,6 +95,7 @@ struct UploadConsent: Identifiable {
     private var warmthConnection = 0
     private var matchLogPhase: WorkoutPhase?
     private var matchLogTime = 0.0
+    private var trainingMatchLog = TrainingMatchingLog()
     var ftpSelection = "manual"
     var manualFTP = ""
     var weight = ""
@@ -185,8 +176,6 @@ struct UploadConsent: Identifiable {
         self.credentials = credentials ?? (preview ? InMemoryCredentialVault() : CredentialVault())
         catalog = WorkoutCatalog(store: store, persistTimes: !preview)
         debugUnlocked = preview || UserDefaults.standard.bool(forKey: "debugUnlocked")
-        // Previews always start with the strip on; real launches read (and migrate) the stored choice.
-        rideVisualPlacement = preview ? .strip : RideVisualPreference.loadPlacement()
         if !preview { UserDefaults.standard.removeObject(forKey: "cyclepunkEnabled") } // the removed story's switch
         demoMode = preview
         autoPauseEnabled = preview ? true : (UserDefaults.standard.object(forKey: "autoPauseEnabled") as? Bool ?? true)
@@ -391,7 +380,7 @@ struct UploadConsent: Identifiable {
             mockStream = MockRideStream(); mockPaused = false
             elapsed = 0; lastCheckpoint = -1; finalizedID = nil
             cooldownReleaseSent = false; trainerStoppedForCooldown = false
-            powerMatcher = PowerMatcher(); trainerWarmth.beginSession(); matchLogPhase = nil; trainerPaused = false; trainingTransition = nil
+            powerMatcher = PowerMatcher(tuning: training == nil ? .ramp : .training); trainerWarmth.beginSession(); matchLogPhase = nil; trainingMatchLog = TrainingMatchingLog(); trainerPaused = false; trainingTransition = nil
             lastAcknowledgedTarget = demoMode ? nil : bluetooth.powerRange?.quantized(initialTarget)
             lastAcknowledgedResistance = demoMode ? nil : initialResistance
             autoPause = AutoPause()
@@ -519,6 +508,18 @@ struct UploadConsent: Identifiable {
     /// What the matcher did, for the owner to read in the ride's events: at ramp start, every 2 minutes of ramp and at ramp end.
     private func logPowerMatching() {
         guard let phase = engine?.phase, engine?.session.configuration.usesPowerMatching == true else { return }
+        let snapshot = PowerMatchingSnapshot(gain: powerMatcher.gain, offset: powerMatcher.offset, warmth: trainerWarmth.kilojoules,
+                                             fadeSeconds: powerMatcher.fadeSeconds, measurements: powerMatcher.measurementCount)
+        if let plan = engine?.session.training {
+            let index = engine?.currentStep?.index
+            let target = engine?.targetPower
+            let step: String? = phase == .riding && engine?.resumeResistance == nil ? (plan.kind == .workout ? index.map { "step \($0 + 1)" } : target.map { "ERG \($0) W" }) : nil
+            for message in trainingMatchLog.update(step: step, label: step ?? "training", snapshot: snapshot,
+                                                   fading: phase.isActive && phase != .paused && powerMatcher.isFading, command: powerMatcher.lastCommand, at: elapsed) {
+                engine?.recordEvent(at: elapsed, message: message)
+            }
+            return
+        }
         let previous = matchLogPhase; matchLogPhase = phase
         let rampStarted = phase == .ramp && previous != .ramp
         let periodic = phase == .ramp && elapsed - matchLogTime >= 120
@@ -526,8 +527,7 @@ struct UploadConsent: Identifiable {
         guard rampStarted || periodic || rampEnded else { return }
         matchLogTime = elapsed
         let label = rampStarted ? "ramp start" : rampEnded ? "ramp end" : "ramp"
-        engine?.recordEvent(at: elapsed, message: String(format: "Power matching (%@): gain %.3f, offset %+.1f W, trainer warmth %.0f kJ, fade guard %.0f s, %d measurements",
-                                                         label, powerMatcher.gain, powerMatcher.offset, trainerWarmth.kilojoules, powerMatcher.fadeSeconds, powerMatcher.measurementCount))
+        engine?.recordEvent(at: elapsed, message: PowerMatchingLog.summary(snapshot, label: label))
     }
     func installDashboardPreview(_ value: RideEngine, elapsed time: Double) {
         guard preview, store.isInMemory else { return }
@@ -632,12 +632,16 @@ struct UploadConsent: Identifiable {
     func stop() {
         if isStarting { ownership.cancelStart("Starting the test was cancelled."); return }
         guard isActive else { return }
-        engine?.endActivity(at: elapsed); finalize()
+        engine?.endActivity(at: elapsed)
+        if engine?.session.training != nil { logPowerMatching() }
+        finalize()
     }
     func interrupt(_ reason: String) {
         if isStarting { ownership.cancelStart(reason); return }
         guard isActive else { return }
-        engine?.interrupt(at: elapsed, reason: reason); finalize()
+        engine?.interrupt(at: elapsed, reason: reason)
+        if engine?.session.training != nil { logPowerMatching() }
+        finalize()
     }
     private func checkpoint(force: Bool = false) {
         guard let session = engine?.session, force || elapsed - lastCheckpoint >= 1 else { return }

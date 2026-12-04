@@ -21,11 +21,11 @@ struct WorkoutCard: View {
                 if let badge { StatusPill(text: badge, tone: .warning) }
             }
             .padding(16).frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+            .hoverSurface(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.text.opacity(contrast == .increased ? 0.8 : 0), lineWidth: 2))
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 20))
         .accessibilityLabel(title)
         .accessibilityValue([detail, badge].compactMap { $0 }.joined(separator: ". "))
         .accessibilityHint("Shows the workout steps and start options")

@@ -40,6 +40,21 @@ public struct PowerMatcher: Sendable {
         case off, warming(percent: Int), matching(gain: Double, offset: Double), fadeHold
     }
 
+    /// Constants only: ramp defaults preserve the existing controller and replay fixture.
+    public struct Tuning: Equatable, Sendable {
+        public let fadeSmoothingSeconds: Double
+        public let fadeMinimumWatts: Double
+        public let fadeAfter: Double
+        public let decreaseSettleSeconds: Double
+        public let gainLearningSeconds: Double
+        public let minimumMoveWatts: Double
+        public static let ramp = Tuning(fadeSmoothingSeconds: 0, fadeMinimumWatts: 0, fadeAfter: 3,
+                                        decreaseSettleSeconds: 4, gainLearningSeconds: .infinity, minimumMoveWatts: 1)
+        public static let training = Tuning(fadeSmoothingSeconds: 2, fadeMinimumWatts: 8, fadeAfter: 3,
+                                            decreaseSettleSeconds: 12, gainLearningSeconds: 30, minimumMoveWatts: 2)
+    }
+    public let tuning: Tuning
+
     // Measurement
     static let smoothingSeconds = 2.0
     static let settleSeconds = 4.0
@@ -80,13 +95,15 @@ public struct PowerMatcher: Sendable {
     private var lastMeterTime = -Double.infinity
     private var target: Int?
     private var settledAt = 0.0
+    private var fadeSettledAt = 0.0
+    private var targetChangedAt = 0.0
     private var commanded: Double?
     private var lastMove = -Double.infinity
     private var fadeSince: Double?, holdSince: Double?, fadeTick: Double?
     private var innovations: [(time: Double, z: Double)] = []
     private var boostUntil = -Double.infinity
 
-    public init() {}
+    public init(tuning: Tuning = .ramp) { self.tuning = tuning }
 
     /// The estimate's uncertainty, for tests and diagnostics.
     public var covariance: (gain: Double, cross: Double, offset: Double) { (pGain, pCross, pOffset) }
@@ -105,6 +122,7 @@ public struct PowerMatcher: Sendable {
         fadeSince = nil; holdSince = nil; fadeTick = nil; isFading = false
         commanded = nil; target = nil
         settledAt = time + Self.settleSeconds
+        fadeSettledAt = settledAt; targetChangedAt = time
     }
 
     // MARK: Estimator
@@ -135,6 +153,17 @@ public struct PowerMatcher: Sendable {
         let allowed = warmth.isWarming ? Self.coldOutlierFraction : Self.outlierFraction
         guard abs(observed - predicted) <= allowed * observed else { return } // sprints, coasting, dropouts
         let innovation = observed - predicted
+        if tuning.gainLearningSeconds.isFinite && time - targetChangedAt >= tuning.gainLearningSeconds {
+            // At one steady level gain is unidentifiable: update the offset alone.
+            let variance = pOffset + Self.measurementSigma * Self.measurementSigma
+            let kOffset = pOffset / variance
+            offset = min(50, max(-50, offset + kOffset * innovation))
+            pOffset = max(1e-9, pOffset - kOffset * pOffset)
+            pCross *= 1 - kOffset
+            measurementCount += 1; lastInnovation = innovation
+            trackInnovation(innovation / variance.squareRoot(), at: meter.time)
+            return
+        }
         // P·Hᵀ for H = [regressor, 1].
         let pgx = pGain * regressor + pCross, pox = pCross * regressor + pOffset
         let variance = regressor * pgx + pox + Self.measurementSigma * Self.measurementSigma
@@ -153,7 +182,9 @@ public struct PowerMatcher: Sendable {
         guard let last = noiseTime, time > last else { return }
         let seconds = min(10, time - last), cold = warmth.coldness
         let boost = time < boostUntil ? Self.boostFactor : 1
-        pGain += (Self.baseGainNoise + cold * (Self.warmGainNoise - Self.baseGainNoise)) * seconds * boost
+        if !tuning.gainLearningSeconds.isFinite || time - targetChangedAt < tuning.gainLearningSeconds {
+            pGain += (Self.baseGainNoise + cold * (Self.warmGainNoise - Self.baseGainNoise)) * seconds * boost
+        }
         pOffset += (Self.baseOffsetNoise + cold * (Self.warmOffsetNoise - Self.baseOffsetNoise)) * seconds * boost
     }
 
@@ -175,9 +206,22 @@ public struct PowerMatcher: Sendable {
                                  at time: Double, range: SupportedPowerRange, warmth: TrainerWarmth) -> Int {
         guard time.isFinite else { return range.quantized(watts) }
         let newTarget = target != watts
-        if newTarget { target = watts; settledAt = time + Self.settleSeconds }
-        updateFadeGuard(trainer: trainer, at: time)
-        observe(meter: meter, trainer: trainer, cadence: cadence, at: time, warmth: warmth)
+        if newTarget {
+            let decrease = target.map { watts < $0 } ?? false
+            if tuning.fadeSmoothingSeconds > 0 && decrease {
+                isFading = false; fadeSince = nil; holdSince = nil; fadeTick = nil
+            }
+            target = watts; settledAt = time + Self.settleSeconds; targetChangedAt = time
+            fadeSettledAt = time + (decrease ? tuning.decreaseSettleSeconds : Self.settleSeconds)
+        }
+        if tuning.fadeSmoothingSeconds > 0 {
+            observe(meter: meter, trainer: trainer, cadence: cadence, at: time, warmth: warmth)
+            updateFadeGuard(trainer: trainer, at: time)
+        } else {
+            // Keep ordering and arithmetic unchanged for the FTP test.
+            updateFadeGuard(trainer: trainer, at: time)
+            observe(meter: meter, trainer: trainer, cadence: cadence, at: time, warmth: warmth)
+        }
 
         let goal = Double(watts)
         let limit = warmth.isWarming ? Self.coldCorrectionLimit : Self.correctionLimit
@@ -187,7 +231,7 @@ public struct PowerMatcher: Sendable {
         if isFading, commanded != nil { wanted = min(wanted, goal + correction) }
         if newTarget || commanded == nil {
             commanded = wanted; lastMove = time        // feed-forward: a new step gets its corrected command at once
-        } else if let current = commanded, time - lastMove >= Self.moveInterval, abs(wanted - current) >= 1 {
+        } else if let current = commanded, time - lastMove >= Self.moveInterval, abs(wanted - current) >= tuning.minimumMoveWatts {
             let limit = warmth.isWarming ? Self.warmingStepWatts : Self.stepWatts
             commanded = current + min(limit, max(-limit, wanted - current)); lastMove = time
         }
@@ -199,6 +243,7 @@ public struct PowerMatcher: Sendable {
         return issued
     }
     private var lastIssued: Int?
+    public var lastCommand: Int? { lastIssued }
 
     /// The trainer falling below its own command is the fade signal: it cannot hold the load it was asked for.
     /// Judged only once the trainer has had time to settle after a target change.
@@ -206,10 +251,15 @@ public struct PowerMatcher: Sendable {
         if let tick = fadeTick, isFading, time > tick { fadeSeconds += min(2, time - tick) }
         fadeTick = time
         guard let trainer, let issued = lastIssued, time >= settledAt, time >= trainer.time, time - trainer.time <= 2 else { return }
-        if trainer.watts < Double(issued) * (1 - Self.fadeShortfall) {
+        let shortfall: Bool
+        if tuning.fadeSmoothingSeconds > 0 {
+            guard time >= fadeSettledAt, let trainerAverage, let averageTime, time - averageTime <= 2 else { return }
+            shortfall = Double(issued) - trainerAverage > max(Double(issued) * Self.fadeShortfall, tuning.fadeMinimumWatts)
+        } else { shortfall = trainer.watts < Double(issued) * (1 - Self.fadeShortfall) }
+        if shortfall {
             holdSince = nil
             fadeSince = fadeSince ?? time
-            if let since = fadeSince, time - since >= Self.fadeAfter { isFading = true }
+            if let since = fadeSince, time - since >= tuning.fadeAfter { isFading = true }
         } else {
             fadeSince = nil
             if isFading {

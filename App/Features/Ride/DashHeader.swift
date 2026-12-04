@@ -61,9 +61,8 @@ struct DashHeader: View {
             Button("Stop & save") { model.stop() }.keyboardShortcut(".", modifiers: .command).accessibilityIdentifier("stop-save")
             Menu {
                 if training { Button((model.previewDashboardMore ?? more) ? "Chart" : "More metrics") { let value = model.previewDashboardMore ?? more; model.previewDashboardMore = nil; more = !value }.keyboardShortcut("m", modifiers: []) }
-                RideVisualMenu(model: model)
                 if engine.session.isDemo { Button("Debug controls…", action: showDebug) }
-            } label: { optionsLabel }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("More options")
+            } label: { optionsLabel }.menuStyle(.button).buttonStyle(HoverButtonStyle(radius: 100)).menuIndicator(.hidden).fixedSize().accessibilityLabel("More options")
         }.buttonStyle(DashButtonStyle(scale: scale))
     }
     private var compactHeader: some View {
@@ -81,9 +80,8 @@ struct DashHeader: View {
                             let value = model.previewDashboardMore ?? more; model.previewDashboardMore = nil; more = !value
                         }.keyboardShortcut("m", modifiers: [])
                     }
-                    RideVisualMenu(model: model)
                     if engine.session.isDemo { Button("Debug controls…", action: showDebug) }
-                } label: { optionsLabel }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel("More options")
+                } label: { optionsLabel }.menuStyle(.button).buttonStyle(HoverButtonStyle(radius: 100)).menuIndicator(.hidden).accessibilityLabel("More options")
             }
             if free { HStack(spacing: 0) { modeButton(phone ? "ERG" : "ERG · hold watts", resistance: false); modeButton(phone ? "Resistance" : "Resistance · fixed level", resistance: true) } }
             HStack {
@@ -124,9 +122,9 @@ struct DashHeader: View {
     private func modeButton(_ title: String, resistance: Bool) -> some View {
         Button { model.switchFreeRideMode(resistance: resistance) } label: {
             Text(title).font(.ftp(18 * scale, weight: .bold)).lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 18 * scale).frame(height: 44 * scale)
-                .foregroundStyle((engine.resumeResistance != nil) == resistance ? RideStyle.ground : RideStyle.dim)
-                .background((engine.resumeResistance != nil) == resistance ? RideStyle.lime : .clear, in: Capsule())
-        }.buttonStyle(.plain).disabled(model.resistanceLimits == nil || busy)
+                .hoverForeground((engine.resumeResistance != nil) == resistance ? RideStyle.ground : RideStyle.dim)
+                .hoverSurface((engine.resumeResistance != nil) == resistance ? RideStyle.lime : .clear, in: Capsule())
+        }.buttonStyle(HoverButtonStyle(radius: 100)).disabled(model.resistanceLimits == nil || busy)
             .help(model.resistanceLimits == nil ? "Trainer doesn't offer resistance" : "Change trainer mode")
     }
     private func deviceDot(_ title: String, connected: Bool) -> some View {
@@ -169,7 +167,7 @@ struct DashMoreMetrics: View {
                         .font(.ftp(15 * scale, weight: .bold)).foregroundStyle(RideStyle.text)
                         .padding(.horizontal, 16 * scale).frame(maxHeight: .infinity)
                         .background(RideStyle.raised, in: RoundedRectangle(cornerRadius: 18 * scale))
-                }.buttonStyle(.plain).accessibilityIdentifier("dashboard-toggle")
+                }.buttonStyle(HoverButtonStyle(radius: 100)).accessibilityIdentifier("dashboard-toggle")
             }
         }
     }

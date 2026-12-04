@@ -45,10 +45,11 @@ extension View {
 struct CardSurface: ViewModifier {
     let tint: Color
     let fill: Double
+    @Environment(\.ftpHoverActive) private var hovered
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         content
-            .background { RoundedRectangle(cornerRadius: Radius.card).fill(Theme.surface).overlay { RoundedRectangle(cornerRadius: Radius.card).fill(tint.opacity(fill)) } }
+            .background { RoundedRectangle(cornerRadius: Radius.card).fill(hovered ? Theme.raised : Theme.surface).overlay { RoundedRectangle(cornerRadius: Radius.card).fill(tint.opacity(hovered ? 0 : fill)) } }
             .overlay(RoundedRectangle(cornerRadius: Radius.card)
                 .strokeBorder(Color.primary.opacity(contrast == .increased ? 0.8 : 0), lineWidth: contrast == .increased ? 2 : 1))
     }

@@ -87,39 +87,54 @@ struct UpcomingSection: View {
     @Bindable var model: AppModel
     let open: (WorkoutRef) -> Void
     var body: some View {
-        let selection = TodayWorkouts.select(model.workoutLibrary, riderID: model.profile.id, today: ScheduledDate.string(for: Date()), connected: model.connection != nil)
+        let today = ScheduledDate.string(for: Date())
+        let selection = TodayWorkouts.select(model.workoutLibrary, riderID: model.profile.id, today: today, connected: model.connection != nil)
         let featured: String? = { if case .nothingToday(let next) = selection { return next }; return nil }()
-        let upcoming = TodayWorkouts.upcoming(model.workoutLibrary, riderID: model.profile.id, today: ScheduledDate.string(for: Date())).filter { $0.id != featured }
-        if model.connection != nil || !upcoming.isEmpty {
+        let recent = TodayWorkouts.recent(model.workoutLibrary, riderID: model.profile.id, today: today)
+        let upcoming = TodayWorkouts.upcoming(model.workoutLibrary, riderID: model.profile.id, today: today).filter { $0.id != featured }
+        if model.connection != nil || !upcoming.isEmpty || !recent.isEmpty {
             VStack(alignment: .leading, spacing: Space.s) {
                 HStack {
-                    Text("Coming up · 14 days").ftpText(.title3, weight: .bold).accessibilityAddTraits(.isHeader)
+                    Text("Calendar").ftpText(.title3, weight: .bold).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if model.connection != nil {
                         Button { Task { await model.downloadWorkouts() } } label: {
                             Label(model.downloadingWorkouts ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise")
-                        }.buttonStyle(FTPunkSecondaryButtonStyle()).disabled(model.isBusy || model.downloadingWorkouts).frame(minHeight: 44)
+                        }.buttonStyle(FTPunkSecondaryButtonStyle()).disabled(model.isBusy || model.downloadingWorkouts)
                     }
                 }
-                if upcoming.isEmpty {
-                    Text("Nothing else planned.").ftpText(.subheadline).foregroundStyle(Theme.secondary)
-                } else {
-                    VStack(spacing: 4) {
-                        ForEach(upcoming) { workout in
-                            Button { open(.cached(workout.id)) } label: {
-                                HStack(spacing: 12) {
-                                    Text(dateText(workout.scheduledDate)).frame(width: 84, alignment: .leading).foregroundStyle(Theme.secondary)
-                                    Text(workout.plan.name).frame(maxWidth: .infinity, alignment: .leading).lineLimit(2)
-                                    Text(DurationFormat.workout(workout.plan.duration)).foregroundStyle(Theme.secondary)
-                                }.ftpText(.callout).frame(minHeight: 44).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if !recent.isEmpty {
+                                Text("LAST 7 DAYS").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary)
+                                ForEach(recent) { row($0, past: true) }
+                            }
+                            Text("COMING UP · 14 DAYS").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary).id("calendar-future")
+                            if upcoming.isEmpty { Text("Nothing else planned.").ftpText(.subheadline).foregroundStyle(Theme.secondary) }
+                            ForEach(upcoming) { row($0, past: false) }
                         }
-                    }
+                    }.frame(height: min(220, Double(recent.count + upcoming.count) * 48 + (recent.isEmpty ? 40 : 72)))
+                        .onChange(of: recent.map(\.id), initial: true) { _, _ in proxy.scrollTo("calendar-future", anchor: .top) }
                 }
                 if let report = model.workoutImportReport, model.connection != nil { Text(report).ftpText(.footnote).foregroundStyle(Theme.secondary).textSelection(.enabled) }
                 if let message = model.catalog.syncMessage { Text(message).ftpText(.footnote).foregroundStyle(Theme.secondary) }
             }.padding(22).ftpCard(fill: 0)
         }
+    }
+    private func row(_ workout: CachedWorkout, past: Bool) -> some View {
+        Button { open(.cached(workout.id)) } label: {
+            HStack(spacing: 8) {
+                if past {
+                    Image(systemName: TodayWorkouts.wasRidden(workout, sessions: model.history) ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(Theme.secondary).accessibilityLabel(TodayWorkouts.wasRidden(workout, sessions: model.history) ? "Ridden" : "Not ridden")
+                }
+                Text(dateText(workout.scheduledDate)).frame(width: 84, alignment: .leading).foregroundStyle(Theme.secondary)
+                Text(workout.plan.name).frame(maxWidth: .infinity, alignment: .leading).lineLimit(2)
+                Text(DurationFormat.workout(workout.plan.duration)).foregroundStyle(Theme.secondary)
+            }.ftpText(.callout).foregroundStyle(past ? Theme.secondary : Theme.text)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(HoverButtonStyle())
     }
 }
 

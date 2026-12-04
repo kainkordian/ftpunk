@@ -21,7 +21,7 @@ struct RiderChip: View {
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle())
         .accessibilityLabel("Rider: \(name)")
         .accessibilityHint("Switch or add riders, and edit weight and FTP")
         .accessibilityIdentifier("rider-chip")

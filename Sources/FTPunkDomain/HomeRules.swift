@@ -36,6 +36,26 @@ public enum TodayWorkouts {
         }
     }
 
+    /// The previous seven local calendar days, excluding today and undated entries.
+    public static func recent(_ workouts: [CachedWorkout], riderID: UUID, today: String) -> [CachedWorkout] {
+        guard let date = ScheduledDate.date(from: today), let start = Calendar.current.date(byAdding: .day, value: -7, to: date) else { return [] }
+        let oldest = ScheduledDate.string(for: start)
+        return calendar(workouts, riderID: riderID).filter {
+            guard let day = $0.scheduledDate else { return false }
+            return day >= oldest && day < today
+        }.sorted { ($0.scheduledDate!, $0.id) < ($1.scheduledDate!, $1.id) }
+    }
+
+    /// A completed or interrupted saved ride, matched on the rider's local date and exact workout name.
+    public static func wasRidden(_ workout: CachedWorkout, sessions: [TestSession], calendar: Calendar = .current) -> Bool {
+        guard let day = workout.scheduledDate else { return false }
+        return sessions.contains {
+            !$0.isDemo && $0.endedAtOffset != nil && $0.riderID == workout.riderID
+                && ScheduledDate.string(for: $0.startedAt, calendar: calendar) == day
+                && $0.training?.name == workout.plan.name
+        }
+    }
+
     /// Imported files; the calendar and the built-in classics have their own sections.
     public static func mine(_ workouts: [CachedWorkout], riderID: UUID) -> [CachedWorkout] {
         workouts.filter { $0.riderID == riderID && !$0.isFromIntervals }.sorted { $0.savedAt > $1.savedAt }

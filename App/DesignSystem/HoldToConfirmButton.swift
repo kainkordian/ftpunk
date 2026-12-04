@@ -27,10 +27,10 @@ struct HoldToConfirmButton: View {
                 }.frame(width: 26, height: 26) }
                 Text(pressStart == nil ? title : holdingTitle).font(dashboardScale.map { .ftp(17 * $0, weight: .bold) } ?? .headline)
             }
-            .foregroundStyle(dashboardScale == nil ? Color.primary : Color(red: 1, green: 156/255, blue: 203/255)).multilineTextAlignment(.center)
+            .hoverForeground(dashboardScale == nil ? Color.primary : Color(red: 1, green: 156/255, blue: 203/255)).multilineTextAlignment(.center)
             .padding(.horizontal, 18 * (dashboardScale ?? 1)).padding(.vertical, dashboardScale == nil ? 12 : 6)
             .frame(maxWidth: .infinity, minHeight: dashboardScale.map { 44 * $0 } ?? 52)
-            .background(dashboardScale == nil ? Theme.surface : Color(red: 58/255, green: 28/255, blue: 46/255), in: RoundedRectangle(cornerRadius: dashboardScale.map { 22 * $0 } ?? Radius.control))
+            .hoverSurface(dashboardScale == nil ? Theme.surface : Color(red: 58/255, green: 28/255, blue: 46/255), in: RoundedRectangle(cornerRadius: dashboardScale.map { 22 * $0 } ?? Radius.control))
             .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(dashboardScale == nil ? Theme.secondary : Color.clear, lineWidth: contrast == .increased ? 2.5 : 1.5))
             .overlay {
                 if dashboardScale != nil, fraction > 0 {
@@ -39,6 +39,7 @@ struct HoldToConfirmButton: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: Radius.control))
         }
+        .modifier(HoverHighlight(pressed: pressStart != nil, radius: dashboardScale.map { 22 * $0 } ?? Radius.control))
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in if pressStart == nil { pressStart = Date() } }
             .onEnded { _ in pressStart = nil })

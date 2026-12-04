@@ -5,6 +5,12 @@ import FTPunkStorage
 
 /// Presentation-facing state derived from the coordinator. Pure rules live in `FTPunkDomain`.
 extension AppModel {
+    /// Home always means the root, except while the full-screen ride owns navigation.
+    func showHome() {
+        guard !cockpitPresented else { return }
+        destination = .home; preflightPath = []
+    }
+
     /// Why Start is disabled for this kind of ride, or nil when it can start.
     func startBlocker(for kind: RideKindID, durationsValid: Bool = true, needsFTP: Bool = false, plan: TrainingPlan? = nil, intensity: Int = 100) -> StartBlocker? {
         var readiness = StartReadiness(kind: kind)
@@ -147,7 +153,7 @@ extension AppModel {
         destination = .home; cockpitPresented = false; preflightPath = []
         preset = .standard; presetChosen = false; powerSource = .trainer; warmupMinutes = 10; cooldownMinutes = 3
         automaticWarmup = true; manualWarmup = "100"; quickDebugTest = true; setupStep = 0
-        freeRideWatts = 100; resistanceLevel = 0; preflightIntensity = 100; homeFocus = nil; onboardingPending = false; rideVisualPlacement = .strip; manualMockValues = false
+        freeRideWatts = 100; resistanceLevel = 0; preflightIntensity = 100; homeFocus = nil; onboardingPending = false; manualMockValues = false
     }
 }
 

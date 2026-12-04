@@ -33,20 +33,29 @@ struct PreflightView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
+                #if os(macOS)
+                Button(action: model.showHome) { Label("Home", systemImage: "chevron.left") }
+                    .buttonStyle(FTPunkSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Back to Home")
+                #endif
                 if model.demoMode {
                     StatusPill(text: "Debug · mock sensors", symbol: "ladybug", tone: .warning)
                 }
-                commonRows
-                switch kind {
-                case .ftpTest: testRows
-                case .freeERG: ergRows
-                case .resistance: resistanceRows
-                case .workout: workoutRows
+                ViewThatFits(in: .horizontal) {
+                    #if os(macOS)
+                    if workout != nil && !model.previewPhoneLayout {
+                        HStack(alignment: .top, spacing: 24) {
+                            checklist.frame(width: 400)
+                            intervals.frame(minWidth: 500, maxWidth: .infinity)
+                        }.frame(minWidth: 1000)
+                    }
+                    #endif
+                    VStack(alignment: .leading, spacing: Space.l) { checklist; intervals }.frame(maxWidth: 700)
                 }
                 if model.debugUnlocked && model.demoMode { debugGroup }
                 Text(footer).ftpText(.footnote).foregroundStyle(Theme.secondary)
             }
-            .padding(Space.l).frame(maxWidth: 700).frame(maxWidth: .infinity)
+            .padding(Space.l).frame(maxWidth: workout == nil ? 700 : 1440).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(title)
@@ -88,6 +97,24 @@ struct PreflightView: View {
                 } catch { model.errorMessage = error.localizedDescription }
             case .workout(let ref): await model.startWorkout(ref)
             }
+        }
+    }
+
+    private var checklist: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            commonRows
+            switch kind {
+            case .ftpTest: testRows
+            case .freeERG: ergRows
+            case .resistance: resistanceRows
+            case .workout: workoutRows
+            }
+        }
+    }
+    @ViewBuilder private var intervals: some View {
+        if let workout, let plan = workout.plan ?? workout.previewPlan {
+            WorkoutIntervalsView(plan: plan, intensity: model.preflightIntensity, showValues: !workout.needsFTP)
+                .padding(20).ftpCard(fill: 0)
         }
     }
 
@@ -141,14 +168,7 @@ struct PreflightView: View {
                 ChecklistRow(symbol: "flame", title: "Warm-up and cool-down", value: warmupCooldownSummary,
                              detail: "Adjust")
             }
-            Divider()
-            pixelRideRow
         }
-    }
-    private var pixelRideRow: some View {
-        Toggle(isOn: $model.rideVisualEnabled) {
-            ChecklistRow(symbol: "building.2", title: "Show \(RideVisualBranding.name) during the ride", value: "Night-city scene that shows your effort")
-        }.accessibilityIdentifier("pixel-ride-toggle")
     }
     private var warmupCooldownSummary: String {
         if model.demoMode && model.quickDebugTest { return "10 s · 10 s (debug timing)" }
@@ -194,7 +214,6 @@ struct PreflightView: View {
                     ChecklistRow(symbol: "list.bullet.rectangle", title: workout.title,
                                  value: [workout.category?.title, workout.source, DurationFormat.workout(workout.duration)].compactMap { $0 }.joined(separator: " · "),
                                  detail: workout.plan.map(IntensityLabel.label(for:)))
-                    if let preview = workout.previewPlan { WorkoutProfileChart(plan: preview, intensity: model.preflightIntensity, height: 80).padding(.bottom, Space.s) }
                 }
                 Divider()
                 ChecklistRow(symbol: "bolt.fill", title: "FTP used", value: ftpUsedText(workout), status: workout.needsFTP ? .attention : .normal, detail: ftpDetail(workout))
@@ -203,8 +222,6 @@ struct PreflightView: View {
                     ChecklistRow(symbol: "slider.horizontal.3", title: "Intensity", value: "\(model.preflightIntensity) %",
                                  detail: "Scales every target. You can change it by 5 % during the ride.")
                 }.disabled(model.isBusy).accessibilityIdentifier("intensity-stepper")
-                Divider()
-                pixelRideRow
             }
         } else {
             Label("This workout was removed.", systemImage: "trash").foregroundStyle(Theme.warning)

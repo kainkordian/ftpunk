@@ -255,31 +255,6 @@ private func ready(_ kind: RideKindID = .ftpTest, _ change: (inout StartReadines
 
 // MARK: Chaindance Large view and coaching
 
-@Test func theWideLargeLayoutPutsTheSceneWithWhatIsComingOnTheLeftAndTilesOnTheRight() {
-    func layout(_ kind: CockpitKind, width: Double = 1200, visual: RideVisualPlacement = .hero, regular: Bool = true, accessibility: Bool = false) -> CockpitLayout {
-        .make(phase: .riding, accessibilitySize: accessibility, rideVisual: visual, containerWidth: width, regularWidthClass: regular, kind: kind)
-    }
-    #expect(layout(.ftpTest).leftColumn == [.scene, .progress] && layout(.ftpTest).rightColumn == [.tiles, .notes])
-    #expect(layout(.workout).leftColumn == [.scene, .progress] && layout(.workout).rightColumn == [.tiles, .controls, .notes])
-    // A ride with nothing coming up keeps its adjustments under the scene, so the left column is not empty.
-    #expect(layout(.freeRide).leftColumn == [.scene, .controls] && layout(.freeRide).rightColumn == [.tiles, .notes])
-    // Every block appears exactly once.
-    for kind in [CockpitKind.ftpTest, .workout, .freeRide] {
-        let blocks = layout(kind).leftColumn + layout(kind).rightColumn
-        #expect(Set(blocks).count == blocks.count && blocks.contains(.scene) && blocks.contains(.tiles) && blocks.contains(.notes))
-    }
-    // Narrow windows, the strip, accessibility sizes and compact width classes stay in one column.
-    for single in [layout(.workout, width: 899), layout(.workout, visual: .strip), layout(.workout, regular: false), layout(.workout, accessibility: true)] {
-        #expect(!single.sideBySide && single.leftColumn.isEmpty && single.rightColumn.isEmpty)
-    }
-}
-
-@Test func theLargeSceneIsNotCappedAtASingleColumnWidth() {
-    #expect(CockpitLayout.make(phase: .riding, accessibilitySize: false, rideVisual: .hero, containerWidth: 430, regularWidthClass: false).maximumContentWidth == 1400)
-    #expect(CockpitLayout.make(phase: .riding, accessibilitySize: false, rideVisual: .strip, containerWidth: 430).maximumContentWidth == 760)
-    #expect(CockpitLayout.make(phase: .riding, accessibilitySize: true, rideVisual: .hero, containerWidth: 430).maximumContentWidth == 760) // falls back to the strip
-}
-
 @Test func onlyTheFTPTestSaysStaySeatedAndTheAvatarAndTheTextAgreeOnSprints() {
     // FTP-test ramp at 700 W: the rider never stands in a test, and the line stays "Stay seated".
     let ramp = RideVisualState.make(.init(mode: .ftpTest, phase: .ramp, power: 700, cadence: 90, ftp: 250,
@@ -295,9 +270,4 @@ private func ready(_ kind: RideKindID = .ftpTest, _ change: (inout StartReadines
     let sprint = RideVisualState.make(.init(mode: .freeERG, phase: .riding, power: 700, cadence: 110, ftp: 250, target: 200,
                                             sprintPower: 700, sprintPeak: 700))
     #expect(sprint.posture == .standing && CoachingText.line(for: sprint, phase: .riding) == "Sprint — out of the saddle is fine.")
-}
-
-@Test func chaindanceNamesTheVisualEverywhere() {
-    #expect(RideVisualBranding.name == "Chaindance")
-    #expect(RideVisualPlacement.allCases.map(\.title) == ["Off", "Strip", "Large"])
 }

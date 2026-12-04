@@ -36,10 +36,10 @@ struct TodaySection: View {
                         Label("Connect Intervals.icu in Settings to see planned workouts", systemImage: "calendar.badge.plus")
                             .ftpText(.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("connect-hint")
+                    }.buttonStyle(HoverButtonStyle()).accessibilityIdentifier("connect-hint")
                     Button { model.intervalsHintDismissed = true } label: {
                         Image(systemName: "xmark").ftpText(.footnote, weight: .semibold).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Dismiss").foregroundStyle(Theme.secondary)
+                    }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Dismiss").foregroundStyle(Theme.secondary)
                 }
             }
         }
@@ -67,7 +67,7 @@ struct TodayCard: View {
                     }
                     WorkoutProfileChart(plan: workout.plan, height: 56)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(HoverButtonStyle())
                 .accessibilityLabel(workout.plan.name).accessibilityValue("Today, \(DurationFormat.workout(workout.plan.duration))")
                 .accessibilityHint("Shows the workout steps")
             Button { model.openPreflight(.workout(.cached(workout.id))) } label: { Label("Start", systemImage: "play.fill").frame(maxWidth: .infinity) }

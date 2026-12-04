@@ -8,16 +8,14 @@ import FTPunkStorage
 enum PreviewScenario: String, CaseIterable, Identifiable {
     case firstLaunch = "first-launch", homeToday = "home-today", homeNotConnected = "home-not-connected"
     case homeNoFTP = "home-no-ftp", homeRetestDue = "home-retest-due", library
-    case preflightBlocked = "preflight-blocked", rideWarmup = "ride-warmup", rideRamp = "ride-ramp"
+    case preflightWorkout = "preflight-workout", preflightBlocked = "preflight-blocked", rideWarmup = "ride-warmup", rideRamp = "ride-ramp"
     case rideRampLowCadence = "ride-ramp-low-cadence", rideCooldown = "ride-cooldown"
     case resultNewFTP = "result-new-ftp", resultInterrupted = "result-interrupted", resultUploadPrompt = "result-upload-prompt"
     case workoutRunning = "workout-running", workoutPaused = "workout-paused"
     case freeRide = "free-ride", resistance
     case progressTwoRiders = "progress-two-riders"
-    case visualRampThreshold = "visual-ramp-threshold", visualWorkoutVO2 = "visual-workout-vo2", visualRecovery = "visual-recovery"
-    case visualSummit = "visual-summit", visualPaused = "visual-paused", visualOff = "visual-off"
     case settingsDevices = "settings-devices", settingsIntervals = "settings-intervals", workoutDetail = "workout-detail"
-    case visualHero = "visual-hero", visualSprint = "visual-sprint", settingsIntervalsConnected = "settings-intervals-connected"
+    case settingsIntervalsConnected = "settings-intervals-connected"
     case builderBlocks = "builder-blocks", builderText = "builder-text"
     case appHome = "app-home", appSummary = "app-summary", appSummaryLong = "app-summary-long", appProgress = "app-progress", appSettings = "app-settings"
     case dashWorkout = "dash-workout"
@@ -81,6 +79,17 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
         case .homeRetestDue:
             let old = PreviewFixtures.rider(daysAgo: 63)
             try model.resetPreview { try $0.saveProfile(old) }
+        case .preflightWorkout:
+            let rider = PreviewFixtures.rider(ftp: 245)
+            try model.resetPreview { try $0.saveProfile(rider) }
+            let plan = try TrainingPlan(kind: .workout, name: "Sweet spot 3×12", ftpWatts: 245, steps: [
+                .init("Warm-up", seconds: 600, watts: 147), .init("Sweet spot 1", seconds: 720, watts: 220),
+                .init("Recovery", seconds: 240, watts: 122), .init("Sweet spot 2", seconds: 720, watts: 220),
+                .init("Recovery", seconds: 240, watts: 122), .init("Sweet spot 3", seconds: 720, watts: 220), .init("Cool-down", seconds: 300, watts: 122)])
+            let cached = CachedWorkout(id: "preview-preflight", riderID: rider.id, source: "Imported", plan: plan)
+            try model.store.saveWorkouts([cached]); try model.reload()
+            model.hideDebugTools(); model.demoMode = true; model.preflightIntensity = 100
+            model.openPreflight(.workout(.cached(cached.id)))
         case .preflightBlocked:
             try model.resetPreview { try $0.saveProfile(alex) }
             model.demoMode = false
@@ -139,24 +148,6 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
         case .progressTwoRiders:
             try model.resetPreview { try PreviewFixtures.seed($0, demo: false) }
             model.destination = .progress
-        case .visualRampThreshold:
-            // Ride until the ramp target reaches 250 W, 100 % of Alex's FTP (step 31), then let the mock power settle.
-            try await startRamp(model, rider: alex)
-            model.skipMockWarmup()
-            while (model.engine?.targetPower ?? 0) < 250 && model.isActive { model.advanceMock(seconds: 2) }
-            model.advanceMock(seconds: 5); model.mockPaused = true
-        case .visualWorkoutVO2:
-            // Six seconds before the second VO2max effort ends, so the billboard previews the recovery district.
-            try await startWorkout(model, rider: alex, id: "vo2max-5x3", seconds: 1134)
-        case .visualRecovery:
-            try await startWorkout(model, rider: alex, id: "vo2max-5x3", seconds: 840)
-        case .visualPaused:
-            try await startWorkout(model, rider: alex, id: "vo2max-5x3", seconds: 1000, pause: true)
-        case .visualSummit:
-            try await startRamp(model, rider: alex)
-            model.skipMockWarmup()
-            while model.engine?.phase != .cooldown && model.isActive { model.advanceMock(seconds: 0.5) }
-            model.mockPaused = true
         case .settingsDevices, .settingsIntervals:
             try model.resetPreview { try $0.saveProfile(alex) }
             model.demoMode = false
@@ -183,21 +174,7 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
             model.athleteSyncNote = "FTP 230 W and weight 71.0 kg updated from Intervals.icu"
             model.destination = .settings
             model.previewSettingsAnchor = SettingsGroup.intervals.rawValue
-        case .visualHero:
-            try await startWorkout(model, rider: alex, id: "vo2max-5x3", seconds: 1134)
-            model.rideVisualPlacement = .hero
-        case .visualSprint:
-            // Free ERG with a manual 650 W burst: above 7 W/kg for the 75 kg fixture rider, so the rider stands.
-            try model.resetPreview { try $0.saveProfile(alex) }
-            model.demoMode = true; model.mockSpeed = 1
-            await model.start(training: try .freeRide(watts: 200))
-            model.advanceMock(seconds: 30)
-            model.manualMockValues = true; model.mockPower = 650; model.mockCadence = 110
-            model.advanceMock(seconds: 4); model.mockPaused = true
-        case .visualOff:
-            try await startRamp(model, rider: alex)
-            model.skipMockWarmup(); model.advanceMock(seconds: 95)
-            model.rideVisualEnabled = false; model.mockPaused = true
+
         }
     }
 
@@ -207,7 +184,6 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
         if scenario == .appSettings {
             model.hideDebugTools()
             model.destination = .settings; model.previewSettingsAnchor = SettingsGroup.rideDisplay.rawValue
-            model.rideVisualPlacement = .off
             return
         }
         if scenario == .appHome {
@@ -221,9 +197,19 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
                 ] : [.init("Endurance", seconds: Double([66, 150, 105, 71, 180, 20, 60][index] * 60), watts: 170)]
                 workouts.append(CachedWorkout(id: "intervals:preview:\(rider.id.uuidString.lowercased()):app-\(index)", riderID: rider.id, source: "Intervals.icu · preview", plan: try TrainingPlan(kind: .workout, name: names[index], ftpWatts: 250, steps: steps), scheduledDate: ScheduledDate.string(for: date)))
             }
+            for (index, offset) in [-6, -3, -1].enumerated() {
+                let day = Calendar.current.date(byAdding: .day, value: offset, to: Date())!
+                let plan = try TrainingPlan(kind: .workout, name: ["Easy spin", "Sweet spot", "Endurance"][index], ftpWatts: 250, steps: [.init("Ride", seconds: 1800, watts: 150)])
+                workouts.append(CachedWorkout(id: "intervals:preview:past-\(index)", riderID: rider.id, source: "Intervals.icu · preview", plan: plan, scheduledDate: ScheduledDate.string(for: day)))
+                if index == 1 {
+                    var session = TestSession(startedAt: day, configuration: try SessionConfiguration(riderID: rider.id, riderName: rider.name))
+                    session.training = plan; session.endedAtOffset = 1800; session.outcome = .completed
+                    try model.store.save(session)
+                }
+            }
             try model.store.saveWorkouts(workouts); try model.reload()
             model.connection = IntervalsConnection(athleteID: "preview", athleteName: "Kordian", apiKey: "preview-only")
-            model.catalog.syncMessage = CalendarWorkoutPolicy.syncSummary(count: 7)
+            model.catalog.syncMessage = CalendarWorkoutPolicy.syncSummary(count: workouts.count)
             model.demoMode = false
             return
         }
@@ -255,7 +241,21 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
         }
         try model.showFinished(engine)
         model.previewSummaryValues = ["Time": "8:38", "Best minute": "290", "Average power": "194", "Normalized power": "220", "Average heart rate": "139", "Max heart rate": "162", "Average cadence": "87", "Work": "101"]
-        if scenario == .appProgress { model.cockpitPresented = false; model.destination = .progress }
+        if scenario == .appProgress {
+            for index in 0..<4 {
+                var session = engine.session
+                session.id = UUID(); session.startedAt = Date().addingTimeInterval(-Double(index + 1) * 86400)
+                if index == 3 { session.outcome = .interrupted; session.result = nil }
+                try model.store.save(session)
+                if index < 3 {
+                    var job = ActivityUploadJob(sessionID: session.id, accountID: "preview", file: Data(), name: session.activityTitle, description: "Preview only")
+                    job.status = [UploadStatus.uploaded, .queued, .needsAttention][index]
+                    job.nextAttemptAt = .distantFuture
+                    try model.store.saveUploadJob(job)
+                }
+            }
+            try model.reload(); model.cockpitPresented = false; model.destination = .progress
+        }
     }
 
     private static func dashboard(_ scenario: PreviewScenario, model: AppModel, rider: RiderProfile) async throws {
@@ -313,7 +313,6 @@ enum PreviewScenario: String, CaseIterable, Identifiable {
             model.previewDashboardReadings.merge(["Normalized": "184", "Max power": "312", "Work": "262", "Calories": "261", "Speed": "30.6", "Distance": "12.4", "Balance": "49/51", "Max HR": "144", "NP": "184"]) { _, new in new }
         }
         if isFTP && scenario != .dashFtpWarmup { model.previewDashboardReadings["bestMinute"] = "272" }
-        model.rideVisualPlacement = .off
     }
 
     /// A workout with every kind of block: constant % FTP, a ramp, a repeat, and a watts step.

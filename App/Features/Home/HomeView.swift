@@ -53,7 +53,7 @@ struct HomeView: View {
                 ToolbarItem(placement: .primaryAction) { DevicesPill(summary: model.deviceSummary) { showDevices = true } }
             }
             #else
-            .toolbar(model.preflightPath.isEmpty ? .hidden : .visible, for: .windowToolbar)
+            .toolbar(.hidden, for: .windowToolbar)
             #endif
             .navigationDestination(for: RideKind.self) { PreflightView(model: model, kind: $0) }
             .sheet(isPresented: $showRiders) { RiderSheet(model: model) }
@@ -144,7 +144,7 @@ struct QuickRides: View {
             .frame(maxWidth: .infinity, minHeight: 84).padding(Space.s)
             .ftpCard(fill: 0.05).contentShape(RoundedRectangle(cornerRadius: Radius.card))
         }
-        .buttonStyle(.plain).disabled(model.isBusy || reason != nil)
+        .buttonStyle(HoverButtonStyle()).disabled(model.isBusy || reason != nil)
         .accessibilityIdentifier(id)
         .accessibilityHint(reason ?? "")
     }

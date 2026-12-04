@@ -106,3 +106,13 @@ import FTPunkIntegrations
     #expect(!model.downloadingWorkouts)
     model.stop()
 }
+
+@Test @MainActor func homeActionClearsPreflightButDoesNotChangePresentedRide() throws {
+    let model = try AppModel(store: LocalStore(inMemory: true), preview: true)
+    model.destination = .settings; model.preflightPath = [.ftpTest]
+    model.showHome()
+    #expect(model.destination == .home && model.preflightPath.isEmpty)
+    model.preflightPath = [.freeERG]; model.destination = .progress; model.cockpitPresented = true
+    model.showHome()
+    #expect(model.preflightPath == [.freeERG] && model.destination == .progress && model.cockpitPresented)
+}

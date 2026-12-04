@@ -15,7 +15,7 @@ struct LegacyFTPCockpitView: View {
     private var config: SessionConfiguration { engine.session.configuration }
     private var phaseTime: Double { max(0, model.elapsed - engine.phaseStartedAt) }
     private var stacked: Bool { dynamicTypeSize.isAccessibilitySize }
-    private var layout: CockpitLayout { CockpitLayout.make(phase: engine.phase, accessibilitySize: stacked, rideVisual: model.rideVisualPlacement,
+    private var layout: CockpitLayout { CockpitLayout.make(phase: engine.phase, accessibilitySize: stacked, rideVisual: .off,
                                                                                           containerWidth: width, regularWidthClass: sizeClass != .compact, kind: .ftpTest) }
     private var stepSeconds: Double { config.preset.stepSeconds }
     private var stepNumber: Int { Int(phaseTime / stepSeconds) + 1 }
@@ -39,8 +39,7 @@ struct LegacyFTPCockpitView: View {
                         VStack(spacing: Space.m) { ForEach(layout.rightColumn, id: \.self) { block($0) } }.frame(maxWidth: 420)
                     }
                 } else {
-                    if layout.visual == .hero { hero } else { heroTiles }
-                    if layout.visual == .strip { RideVisualStrip(model: model, engine: engine) }
+                    heroTiles
                     lowerContent
                 }
                 LivePowerChart(session: engine.session)
@@ -63,19 +62,6 @@ struct LegacyFTPCockpitView: View {
         }
     }
 
-    private var hero: some View { RideVisualHero(model: model, engine: engine, readout: heroReadout) }
-    private var heroReadout: HeroReadout {
-        let detail: String? = switch engine.phase {
-        case .ramp: "STEP \(stepNumber) · \(clockText(nextStepRemaining))"
-        case .warmup: "WARM-UP · \(clockText(max(0, config.warmupSeconds - phaseTime)))"
-        case .cooldown: "COOL-DOWN · \(clockText(max(0, config.cooldownSeconds - phaseTime)))"
-        default: nil
-        }
-        if engine.isFreewheelCooldown { return HeroReadout(target: "EASY", unit: "", actual: livePower.map(String.init), trainerActual: trainerPower.map(String.init), detail: detail, showsTrainer: showsTrainer) }
-        return HeroReadout(targetTitle: engine.phase == .cooldown ? "COOL-DOWN" : "TARGET", target: engine.targetPower.map(String.init),
-                           actual: livePower.map(String.init), trainerActual: trainerPower.map(String.init), detail: detail, showsTrainer: showsTrainer)
-    }
-
     /// Everything below the readings in the single column: what is coming, then the tiles and notes.
     @ViewBuilder private var lowerContent: some View {
         block(.progress); block(.tiles); block(.notes)
@@ -84,7 +70,7 @@ struct LegacyFTPCockpitView: View {
     /// One part of the cockpit. The wide Large layout places these in two columns (`CockpitLayout`).
     @ViewBuilder private func block(_ block: CockpitBlock) -> some View {
         switch block {
-        case .scene: hero
+        case .scene: heroTiles
         case .progress:
             if engine.phase == .ramp {
                 StepCountdownRing(fraction: nextStepRemaining / stepSeconds, remainingSeconds: Int(ceil(nextStepRemaining)),
@@ -129,7 +115,6 @@ struct LegacyFTPCockpitView: View {
     private var optionsMenu: some View { RideOptionsMenu(showDebug: { showDebug = true }).equatable() }
     /// The visual control, and the options menu only when it has something in it (debug controls).
     @ViewBuilder private var headerControls: some View {
-        RideVisualMenu(model: model)
         if engine.session.isDemo { optionsMenu }
     }
 
@@ -318,7 +303,6 @@ struct FTPCockpitView: View {
     @Bindable var model: AppModel
     let engine: RampEngine
     var body: some View {
-        if model.rideVisualPlacement == .hero { LegacyFTPCockpitView(model: model, engine: engine) }
-        else { RideDashboard(model: model, engine: engine) }
+        RideDashboard(model: model, engine: engine)
     }
 }

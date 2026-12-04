@@ -14,10 +14,9 @@ import FTPunkStorage
 
 @Test func scenarioNamesMatchThePlan() {
     let expected: Set<String> = ["app-home", "app-summary", "app-summary-long", "app-progress", "app-settings", "first-launch", "home-today", "home-not-connected", "home-no-ftp", "home-retest-due", "library",
-        "preflight-blocked", "ride-warmup", "ride-ramp", "ride-ramp-low-cadence", "ride-cooldown", "result-new-ftp", "result-interrupted", "result-upload-prompt",
+        "preflight-blocked", "preflight-workout", "ride-warmup", "ride-ramp", "ride-ramp-low-cadence", "ride-cooldown", "result-new-ftp", "result-interrupted", "result-upload-prompt",
         "workout-running", "workout-paused", "free-ride", "resistance", "progress-two-riders",
-        "visual-ramp-threshold", "visual-workout-vo2", "visual-recovery", "visual-summit", "visual-paused", "visual-off",
-        "settings-devices", "settings-intervals", "workout-detail", "visual-hero", "visual-sprint", "settings-intervals-connected", "builder-blocks", "builder-text", "dash-workout", "dash-workout-recovery-next", "dash-workout-countdown", "dash-workout-paused", "dash-workout-scaled", "dash-ftp-warmup", "dash-ftp-ramp", "dash-ftp-low-cadence", "dash-ftp-ending", "dash-ftp-cooldown", "dash-free-ride", "dash-free-ride-resistance", "dash-more-metrics", "dash-signal-lost"]
+        "settings-devices", "settings-intervals", "workout-detail", "settings-intervals-connected", "builder-blocks", "builder-text", "dash-workout", "dash-workout-recovery-next", "dash-workout-countdown", "dash-workout-paused", "dash-workout-scaled", "dash-ftp-warmup", "dash-ftp-ramp", "dash-ftp-low-cadence", "dash-ftp-ending", "dash-ftp-cooldown", "dash-free-ride", "dash-free-ride-resistance", "dash-more-metrics", "dash-signal-lost"]
     #expect(Set(PreviewScenario.allCases.map(\.rawValue)) == expected)
 }
 
@@ -72,21 +71,6 @@ import FTPunkStorage
         case .workoutPaused: #expect(model.engine?.phase == .paused)
         case .freeRide: #expect(model.engine?.session.training?.kind == .freeRide && model.engine?.resumeResistance == nil)
         case .resistance: #expect(model.engine?.resumeResistance == 100)
-        case .visualRampThreshold:
-            #expect(model.engine?.phase == .ramp && model.cockpitPresented && model.rideVisualEnabled)
-            #expect(try visualState(model).zone == .threshold && visualState(model).level == 31)
-        case .visualWorkoutVO2:
-            #expect(model.engine?.phase == .riding && model.rideVisualEnabled)
-            #expect(try visualState(model).zone == .vo2max && visualState(model).upcoming?.text == "NEXT 3:00 · 125 W")
-        case .visualRecovery:
-            #expect(try visualState(model).zone == .recovery && visualState(model).district.kind == .residential)
-        case .visualSummit:
-            #expect(model.engine?.phase == .cooldown)
-            #expect(try visualState(model).world == .rooftop && visualState(model).sign?.kind == .finish)
-        case .visualPaused:
-            #expect(model.engine?.phase == .paused)
-            #expect(try visualState(model).motion == .footDown && visualState(model).sign?.text == "PAUSED")
-        case .visualOff: #expect(model.engine?.phase == .ramp && !model.rideVisualEnabled)
         case .homeNoFTP: #expect(model.ftpSummary == nil)
         case .homeRetestDue: #expect(model.ftpSummary?.retest.isDue == true)
         case .progressTwoRiders: #expect(model.riders.count == 2 && model.history.count == 3 && model.history.allSatisfy { !$0.isDemo })

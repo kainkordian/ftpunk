@@ -126,7 +126,9 @@ struct ProgressTabView: View {
                 ForEach(sessions) { session in
                     NavigationLink(value: session.id) {
                         ActivityRow(row: ActivityRowModel.make(session, uploadStatus: model.jobs.first { $0.sessionID == session.id }?.status, showRider: scope == .all))
+                            .padding(16).frame(maxWidth: .infinity, minHeight: 84, alignment: .leading).ftpCard(fill: 0)
                     }
+                    .buttonStyle(HoverButtonStyle(radius: Radius.card))
                     .swipeActions { Button("Delete", role: .destructive) { pendingDelete = session }.disabled(isLive(session)) }
                     .contextMenu { Button("Delete…", role: .destructive) { pendingDelete = session }.disabled(isLive(session)) }
                     .accessibilityIdentifier("activity-\(session.id.uuidString)")

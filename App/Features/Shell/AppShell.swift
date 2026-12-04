@@ -49,23 +49,24 @@ struct SidebarShell: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("FTPunk").font(.ftp(26)).foregroundStyle(Theme.accent).padding(.leading, 14).padding(.bottom, 20)
                 ForEach(AppDestination.allCases) { destination in
-                    Button { model.destination = destination } label: {
+                    Button { if destination == .home { model.showHome() } else { model.destination = destination } } label: {
                         Label(destination.title, systemImage: destination.symbol).ftpText(.headline, weight: .semibold)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 14)
                             .foregroundStyle(model.destination == destination ? Theme.text : Theme.secondary)
-                            .background(model.destination == destination ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
-                    }.buttonStyle(.plain).accessibilityAddTraits(model.destination == destination ? .isSelected : [])
+                            .hoverSurface(model.destination == destination ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+                    }.buttonStyle(HoverButtonStyle()).accessibilityAddTraits(model.destination == destination ? .isSelected : [])
                 }
                 Spacer(minLength: 24)
+                Button { showDevices = true } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DEVICES").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary)
                     device("Trainer", light: model.deviceSummary.trainer, required: true)
                     device("Power meter", light: model.deviceSummary.power)
                     device("Heart rate", light: model.deviceSummary.heartRate)
                     if model.demoMode { StatusPill(text: "Mock sensors", symbol: "ladybug", tone: .warning) }
-                    Button("Connect") { showDevices = true }.buttonStyle(FTPunkPrimaryButtonStyle()).frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("devices-pill")
+                    Text("Connect").ftpText(.headline).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Theme.accent)
                 }.padding(14).ftpCard(fill: 0)
+                }.buttonStyle(HoverButtonStyle(radius: Radius.card)).accessibilityLabel("Devices").accessibilityValue(model.deviceSummary.description).accessibilityIdentifier("devices-pill")
                 Button { showRiders = true } label: {
                     HStack(spacing: 12) {
                         Text(RiderInitials.make(model.profile.name)).font(.ftp(14)).foregroundStyle(Theme.ground)
@@ -75,8 +76,8 @@ struct SidebarShell: View {
                             Text("Switch rider").ftpText(.caption).foregroundStyle(Theme.secondary)
                         }
                         Spacer(minLength: 0)
-                    }.padding(14).frame(maxWidth: .infinity, minHeight: 56).background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.control))
-                }.buttonStyle(.plain).accessibilityLabel("Rider: \(model.profile.name). Switch rider").accessibilityIdentifier("rider-chip")
+                    }.padding(14).frame(maxWidth: .infinity, minHeight: 56).hoverSurface(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.control))
+                }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Rider: \(model.profile.name). Switch rider").accessibilityIdentifier("rider-chip")
             }.padding(.horizontal, 16).padding(.vertical, 24).frame(width: 236).background(Theme.surface.opacity(0.5))
             DestinationContent(model: model, destination: model.destination).liveRideBar(model).frame(maxWidth: .infinity, maxHeight: .infinity)
         }.background(Theme.ground.ignoresSafeArea())

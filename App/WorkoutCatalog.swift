@@ -56,15 +56,15 @@ import FTPunkIntegrations
         try store.deleteWorkout(id: workout.id); try reload()
     }
 
-    /// Downloads the next 14 days. Returns an error message for the caller to show unless `quiet`.
+    /// Downloads the previous 7 and next 14 days. Returns an error message for the caller to show unless `quiet`.
     func download(context current: @MainActor () -> Context, quiet: Bool, now: Date = Date()) async -> String? {
         let context = current()
         guard !context.isBusy, !downloading, let connection = context.connection else { return nil }
         downloading = true; defer { downloading = false }
-        let today = ScheduledDate.string(for: now)
+        let oldest = ScheduledDate.string(for: Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now)
         let end = ScheduledDate.string(for: Calendar.current.date(byAdding: .day, value: 14, to: now) ?? now)
         do {
-            let result = try await client.workouts(connection: connection, riderID: context.riderID, ftp: context.ftp, oldest: today, newest: end)
+            let result = try await client.workouts(connection: connection, riderID: context.riderID, ftp: context.ftp, oldest: oldest, newest: end)
             let after = current()
             guard after.connection?.authorizationHeader == connection.authorizationHeader, after.riderID == context.riderID, !after.isBusy else {
                 throw ArchiveError.invalid("The rider, ride or account changed. Download again.")

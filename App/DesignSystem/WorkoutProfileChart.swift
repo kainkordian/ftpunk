@@ -8,6 +8,7 @@ import FTPunkDomain
 struct WorkoutProfileChart: View {
     let plan: TrainingPlan
     var intensity = 100
+    var currentStep: Int?
     var progressSeconds: Double?
     var height: CGFloat = 70
     /// Set to make the chart inspectable: hover (Mac), touch-drag (iOS) and VoiceOver steps. Nil keeps it a plain picture.
@@ -57,7 +58,8 @@ struct WorkoutProfileChart: View {
                 path.closeSubpath()
                 let done = progressSeconds.map { $0 >= segment.end } ?? false
                 let dimmed = selected.map { $0 != index } ?? false
-                let fill = color(for: bar).opacity(done ? 0.4 : dimmed ? 0.6 : 1)
+                let state = WorkoutStepState.make(index: index, currentStep: currentStep, count: plan.steps.count)
+                let fill = color(for: bar).opacity(state?.opacity ?? (done ? 0.4 : dimmed ? 0.6 : 1))
                 if dashboard {
                     var clipped = context
                     let gap = 4 * size.height / 52
@@ -65,7 +67,7 @@ struct WorkoutProfileChart: View {
                     clipped.clip(to: Path(roundedRect: rect, cornerRadius: 8 * size.height / 52))
                     clipped.fill(path, with: .color(fill))
                 } else { context.fill(path, with: .color(fill)) }
-                if selected == index { context.stroke(path, with: .color(.primary), style: StrokeStyle(lineWidth: 2, lineJoin: .round)) }
+                if selected == index || state == .current { context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2, lineJoin: .round)) }
             }
             if heartRate.count >= 2 {
                 let bottom = dashboard ? Double(max(0, (heartRate.map(\.bpm).min() ?? 100) - 8)) : 0

@@ -21,7 +21,7 @@ struct MacAppCommands: Commands {
         CommandGroup(replacing: .newItem) {}
         CommandMenu("Go") {
             Group {
-                Button("Home") { model?.destination = .home }.keyboardShortcut("1", modifiers: .command)
+                Button("Home") { model?.showHome() }.keyboardShortcut("1", modifiers: .command)
                 Button("Progress") { model?.destination = .progress }.keyboardShortcut("2", modifiers: .command)
                 Button("Settings") { model?.destination = .settings }.keyboardShortcut("3", modifiers: .command)
             }.disabled(model == nil)

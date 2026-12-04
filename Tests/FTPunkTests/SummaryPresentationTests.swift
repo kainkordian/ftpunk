@@ -44,8 +44,8 @@ import FTPunkStorage
 @Test @MainActor func appReferenceScenariosRemainIsolatedAndMatchTheReferenceEstimate() async throws {
     let model = try AppModel(store: LocalStore(inMemory: true), preview: true)
     try await PreviewScenarios.apply(.appHome, to: model)
-    #expect(model.profile.name == "Kordian" && model.workoutLibrary.count == 7)
-    #expect(model.catalog.syncMessage == "7 cycling workouts with % FTP targets synced")
+    #expect(model.profile.name == "Kordian" && model.workoutLibrary.count == 10)
+    #expect(model.catalog.syncMessage == "10 cycling workouts with % FTP targets synced")
     try await PreviewScenarios.apply(.appSummary, to: model)
     let session = try #require(model.engine?.session)
     #expect(session.result?.bestMinutePower == 290 && session.configuration.ftpFactor == 0.72)

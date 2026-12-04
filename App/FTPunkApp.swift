@@ -47,10 +47,6 @@ import AppKit
                     #endif
                     .preferredColorScheme((AppearanceMode(rawValue: appearance) ?? .system).scheme)
                     .task {
-                        if ProcessInfo.processInfo.arguments.contains("--ride-visual-preview") {
-                            model.rideVisualEnabled = true
-                            model.mockSpeed = 1
-                        }
                         // UI tests slow the mock stream down (`--mock-speed 4`); only an isolated preview honours it.
                         if let speed = Self.launchValue("--mock-speed").flatMap(Double.init), (1...60).contains(speed),
                            ProcessInfo.processInfo.arguments.contains("--debug-preview") {
@@ -95,11 +91,7 @@ import AppKit
         .defaultSize(width: 900, height: 820)
         .commands {
             MacAppCommands(model: model)
-            CommandGroup(after: .toolbar) {
-                // Off, strip, hero. (Command-Shift-P is Pause in the cockpit.)
-                Button("Cycle \(RideVisualBranding.name) view") { if let model { model.rideVisualPlacement = model.rideVisualPlacement.next } }
-                    .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model == nil)
-            }
+
         }
         #endif
     }

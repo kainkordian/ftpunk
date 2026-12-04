@@ -205,3 +205,85 @@ constants and anything unverified. Move this file to `docs/archive/` and update 
 Then ask the owner before any visual review; for it, capture `app-home`, `app-progress`,
 `preflight-workout`, `dash-workout` and one `dash-ftp-*` scenario at 1470×923. Hover states
 cannot be captured by the walkthrough and need the owner's pointer or a permitted live check.
+
+
+## Implementation and verification (2026-11-16)
+
+Implemented on `main` after `ede30d3`, in the owner's order: 4, 1, 2, 3, 5, 7, 8, 6, 9.
+No commit or push. No app, simulator or browser was opened and no screenshots were taken.
+
+- **4:** shared Mac hover/pressed modifier and button style, adaptive raised fills, 1.5 pt
+  accent outline at 60 % (100 % under Increase Contrast), 0.12 s animation and disabled
+  suppression. Applied to the specified interactive cards, navigation/filter/checklist
+  controls and dashboard actions; touch and value-only tiles retain their appearance.
+- **1:** `showHome()` clears the pre-flight path and selects Home, with no changes while the
+  cockpit/result is presented. Sidebar, Go → Home and the visible pre-flight Home/Esc pill
+  share it. Mac pre-flight keeps the window toolbar hidden; iPhone navigation remains.
+- **2:** activity links use padded cards and hover styling, with native link/swipe/context-menu
+  semantics retained. `app-progress` includes uploaded, queued, failed and interrupted rows.
+- **3:** calendar downloads span −7…+14 days. Pure recent/ridden rules cover day boundaries,
+  rider/name matching, saved vs debug rides and undated entries. Calendar rows distinguish
+  past/ridden plans, scroll inside a bounded card, and initially reveal the upcoming group.
+  Existing select/upcoming rules are unchanged; all other workout-library readers were
+  checked. `app-home` includes three past plans, one ridden; the sync fixture now counts all
+  ten cached calendar plans.
+- **5:** `WorkoutIntervalsView` shares the inspectable chart/table between detail and pre-flight,
+  using live intensity for watts and percentages. Wide Mac pre-flight has checklist and
+  intervals beside each other; the start bar remains pinned. `preflight-workout` seeds seven
+  Sweet spot 3×12 steps at FTP 245 W and 100 % intensity.
+- **7:** pure step appearance states control finished/current/upcoming opacity; the current
+  step's whole profile path has a 2 pt text-colour outline, including a sloped ramp. The
+  profile has one path per flattened step. Callers without a current index keep their look.
+- **8:** pure step-count text/accessibility labels feed the time tile's caption row, including
+  paused colours and invalid/nil/free-ride/test exclusions.
+- **6:** visual drawing files, motion and visual-only tests are in `Parked/Chaindance/`, excluded
+  from both build systems. Shared menu/width/input helpers moved to `RideExtras.swift`.
+  Native controls, visual scenarios and capture helper were removed. `ChaindanceStyle.swift`,
+  `RideVisualState`, coaching and standing tests remain. Native code no longer reads/writes
+  the saved visual preference. The no-visual dashboard path is used for every ride, including
+  FTP. README/roadmap wording is updated; the obsolete off-preview item is removed.
+- **9:** default `.ramp` retains the original operation order and arithmetic. `.training` is
+  selected for training sessions; resistance bypasses the ERG matcher, including when the
+  same session later switches to free ERG. Offset-only steady-state updates keep gain and its
+  variance fixed. Step/ERG-target summaries and throttled hold start/end pairs use pure
+  logging rules; stopping/interruption closes a logged training hold.
+
+### Final matcher constants and synthetic results
+
+Training constants: estimator/fade smoothing **2 s**, fade shortfall **max(3 %, 8 W)**,
+continuous shortfall **3 s**, fade settling after an increase **4 s** and after a decrease
+**12 s**, full gain-learning window **30 s**, command movement threshold **2 W**. Existing
+step sizes (**3 W**, **6 W** while warming), movement interval (**3 s**), **5 s** fade release,
+feed-forward, estimator noise/priors, correction limits and warmth thresholds are unchanged.
+The ramp constants/defaults are unchanged.
+
+The two permitted constant adjustments from the starting training values were the fade delay
+**5 → 3 s** (to meet genuine-fade response time with smoothing) and movement threshold
+**3 → 2 W** (to meet recovery accuracy). No extra controller mechanism was added.
+
+Deterministic 3,480-second closed-loop test, meter = 1.2 × trainer − 34 W, trainer response
+1.5 s, ±11 W trainer-reading noise and ±4 W meter noise, cold start:
+
+| Measurement | Observed | Plan target |
+|---|---|---|
+| Work intervals, 220 W | 220.324 / 220.854 / 220.621 W (+0.15 / +0.39 / +0.28 %) | each within ±1 % |
+| Recoveries, 122 W | 121.202 / 119.623 / 120.493 W (−0.65 / −1.95 / −1.24 %) | each within ±2 % |
+| First 15 s of work | 217.220 / 223.160 / 220.691 W (−1.26 / +1.44 / +0.31 %) | each within ±4 % |
+| Total fade hold | 6 s | under 30 s |
+| Warm-up command changes | 16 | at most 25 |
+| Warm-up mean, 147 W | 146.528 W | informational |
+| Genuine fading rider | hold after 7 s; load never rises during the hold | within 8 s; no rise |
+
+Verified: **369 Swift tests pass**, both required iOS Simulator and Mac CI builds pass,
+project regenerated, and `git diff --check` passes. The lower active test count reflects
+visual-only tests moved outside the build. `PowerMatchingRampSimulationTests`,
+`PowerMatchingTests` and `PowerMatchingFixtureTests` pass unchanged. There is **no diff in
+`contracts/fixtures/` or `ftpunk_web/`**. No owner ride CSV was supplied, so that optional
+real-recording replay was not run. Rebuilt `dist/FTPunk.app` only after checking that it was
+stopped; verified its signature and font resources without launching it.
+
+Unverified: all on-screen appearance at 1470×923 and other widths, light/dark/Increase
+Contrast hover and pressed states, pointer scrolling/initial calendar position, seven-step
+pre-flight fit, native link/swipe/menu and Esc/VoiceOver execution, and real trainer/cadence/
+Bluetooth behaviour. Code paths preserve the no-Chaindance layout, but appearance has not
+been visually compared. The owner performs or authorizes a separate visual review.

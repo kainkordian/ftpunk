@@ -62,3 +62,72 @@ struct RideExtraTiles: View {
         }
     }
 }
+
+/// Reports the width of the view it is attached to, for layout decisions that depend on the window size.
+struct ReadWidth: ViewModifier {
+    @Binding var width: Double
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { width = proxy.size.width }
+                    .onChange(of: proxy.size.width) { width = $1 }
+            }
+        }
+    }
+}
+
+
+struct RideOptionsMenu: View, Equatable {
+    let showDebug: () -> Void
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { true }
+    var body: some View {
+        Menu {
+            Button("Debug controls…", action: showDebug)
+        } label: { Image(systemName: "ellipsis.circle").ftpText(.title3).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            .iconMenuStyle().accessibilityLabel("More ride options").accessibilityIdentifier("ride-options")
+    }
+}
+
+extension View {
+    /// An icon-only header menu. Without this, macOS draws a menu as a pop-up button that stretches across the header.
+    func iconMenuStyle() -> some View {
+        menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    }
+}
+
+
+extension RideVisualInput {
+    /// Reads the live ride: smoothed power, fresh cadence, the FTP the ride uses and where it is in its plan.
+    @MainActor init(model: AppModel, engine: RampEngine) {
+        let session = engine.session, configuration = session.configuration, now = model.elapsed
+        let training = session.training
+        let mode: RideVisualMode = training == nil ? .ftpTest : training?.kind == .workout ? .workout : engine.resumeResistance != nil ? .resistance : .freeERG
+        let phaseSeconds = max(0, now - engine.phaseStartedAt)
+        var ramp: Ramp?, step: Step?, target: Int?
+        if training == nil {
+            let rampSeconds: Double
+            if engine.phase == .ramp { rampSeconds = phaseSeconds }
+            else if let start = session.rampStart, let end = session.rampEnd { rampSeconds = max(0, end - start) }
+            else { rampSeconds = 0 }
+            ramp = Ramp(phaseSeconds: phaseSeconds, warmupSeconds: configuration.warmupSeconds, cooldownSeconds: configuration.cooldownSeconds,
+                        stepSeconds: configuration.preset.stepSeconds, rampSeconds: rampSeconds, bestMinuteWatts: session.result?.bestMinutePower)
+        } else if let training, let current = engine.currentStep {
+            let scale = Double(engine.intensity) / 100
+            func scaled(_ watts: Int) -> Double { Double(watts) * scale }
+            let next = current.index + 1 < training.steps.count ? training.steps[current.index + 1] : nil
+            step = Step(index: current.index, count: training.steps.count, startWatts: scaled(current.step.watts),
+                        endWatts: scaled(current.step.endWatts ?? current.step.watts), seconds: current.step.seconds, remaining: current.remaining,
+                        next: next.map { Step.Next(seconds: $0.seconds, startWatts: scaled($0.watts), endWatts: scaled($0.endWatts ?? $0.watts)) })
+        }
+        if mode == .freeERG { target = engine.targetPower ?? engine.resumeTarget }
+        if mode == .resistance { target = engine.resumeResistance }
+        self.init(mode: mode, phase: engine.phase, power: RideVisualSmoothing.power(session.samples, now: now),
+                  cadence: engine.lastCadence.flatMap { now - $0.time <= 2 ? $0.rpm : nil },
+                  cadenceAvailable: configuration.resolvedCadenceSource != .unavailable,
+                  ftp: training?.ftpWatts ?? configuration.priorFTP?.watts, playbackSpeed: model.demoMode ? model.mockSpeed : 1,
+                  ramp: ramp, step: step, target: target, weightKG: configuration.weightKG,
+                  sprintPower: RideVisualSmoothing.sprintPower(session.samples, now: now),
+                  sprintPeak: RideVisualSmoothing.sprintPeak(session.samples, now: now))
+    }
+}

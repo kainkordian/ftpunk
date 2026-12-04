@@ -123,8 +123,8 @@ struct SettingsView: View {
                                 if group == .intervals && model.connection != nil { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
                             }.ftpText(.headline, weight: .semibold).padding(.horizontal, 14).frame(minHeight: 44, alignment: .leading)
                                 .foregroundStyle(selectedGroup == group ? Theme.text : Theme.secondary)
-                                .background(selectedGroup == group ? Theme.surface : .clear, in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain)
+                                .hoverSurface(selectedGroup == group ? Theme.surface : .clear, in: RoundedRectangle(cornerRadius: 14))
+                        }.buttonStyle(HoverButtonStyle())
                     }
                 }.frame(width: 216)
                 ScrollView {
@@ -163,18 +163,6 @@ struct SettingsView: View {
                 Divider().overlay(Theme.raised)
                 SettingRow(title: "Pause when I stop pedalling", detail: "Workouts and free rides. Never during the FTP test.", grouped: true) {
                     Toggle("Pause when I stop pedalling", isOn: $model.autoPauseEnabled).labelsHidden().toggleStyle(RideSwitchStyle()).accessibilityIdentifier("auto-pause-toggle")
-                }
-            }
-            Text("CHAINDANCE").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary).padding(.leading, 22).padding(.top, 10)
-            settingsCard {
-                SettingRow(title: "Show the night-city ride", detail: "Off by default. When on, it takes the place of the timeline strip.", grouped: true) {
-                    Toggle("Show Chaindance", isOn: $model.rideVisualEnabled).labelsHidden().toggleStyle(RideSwitchStyle()).accessibilityIdentifier("pixel-ride-toggle")
-                }
-                if model.rideVisualEnabled {
-                    Divider().overlay(Theme.raised)
-                    SettingRow(title: "Chaindance layout", detail: "Strip replaces the timeline. Large shows the city with readings on top.", grouped: true) {
-                        RideChoiceRow(title: "", selection: $model.rideVisualPlacement, choices: [("Strip", RideVisualPlacement.strip), ("Large", RideVisualPlacement.hero)])
-                    }
                 }
             }
             Text("APPEARANCE").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary).padding(.leading, 22).padding(.top, 10)
@@ -272,16 +260,8 @@ struct SettingsView: View {
             Toggle(isOn: $model.autoPauseEnabled) {
                 rideSettingLabel("Pause workouts when I stop pedalling", detail: "Workouts and free rides. Never during the FTP test.")
             }.toggleStyle(RideSwitchStyle()).accessibilityIdentifier("auto-pause-toggle")
-            Toggle(isOn: $model.rideVisualEnabled) {
-                rideSettingLabel("Show \(RideVisualBranding.name) during rides", detail: "Off by default. When on, it takes the place of the timeline strip.")
-            }.toggleStyle(RideSwitchStyle()).accessibilityIdentifier("pixel-ride-toggle")
-            if model.rideVisualEnabled {
-                RideChoiceRow(title: "\(RideVisualBranding.name) layout", selection: $model.rideVisualPlacement,
-                              choices: [("Strip", RideVisualPlacement.strip), ("Large", RideVisualPlacement.hero)],
-                              detail: "Strip replaces the timeline. Large shows the city with readings on top.")
-            }
         } header: { Text(SettingsGroup.rideDisplay.title) } footer: {
-            Text("Numbers follow your system text size; extra-large is easier to read from the bike. \(RideVisualBranding.name) is off by default: a neon night-city ride that follows your power. It never controls the trainer. You can also change it during a ride. Increase Contrast, Bold Text and Reduce Motion are supported.")
+            Text("Numbers follow your system text size; extra-large is easier to read from the bike. Increase Contrast, Bold Text and Reduce Motion are supported.")
         }
     }
 
@@ -398,7 +378,7 @@ struct SettingsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                     .foregroundStyle(.primary).padding(12).contentShape(Rectangle())
                     .background(Theme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-            }.buttonStyle(.plain)
+            }.buttonStyle(HoverButtonStyle())
                 .accessibilityLabel("About FTPunk. \(AppInfo.versionLabel). \(AppInfo.credits).")
                 .accessibilityValue(model.debugUnlocked ? "Debug tools enabled" : "\(10 - model.aboutTapCount) activations remaining")
                 .accessibilityHint(model.debugUnlocked ? "Debug tools are enabled above." : "Activate ten times to unlock debug tools.")

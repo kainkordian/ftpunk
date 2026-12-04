@@ -91,7 +91,7 @@ struct DashTile<Content: View>: View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, horizontalPadding * scale).padding(.vertical, verticalPadding * scale)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(fill, in: RoundedRectangle(cornerRadius: 32 * scale))
+            .hoverSurface(fill, in: RoundedRectangle(cornerRadius: 32 * scale))
             .background(RideStyle.tile, in: RoundedRectangle(cornerRadius: 32 * scale))
     }
 }
@@ -125,7 +125,8 @@ struct DashButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.ftp(size * scale, weight: .bold)).foregroundStyle(RideStyle.text)
             .padding(.horizontal, 16 * scale).frame(minHeight: height * scale)
-            .background(RideStyle.raised.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
+            .hoverSurface(RideStyle.raised.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
+            .modifier(HoverHighlight(pressed: configuration.isPressed, radius: 100))
     }
 }
 struct SegmentCountdown: View {
