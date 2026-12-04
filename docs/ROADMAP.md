@@ -1,14 +1,14 @@
 # FTPunk roadmap
 
 The single source of truth for what FTPunk is, where it stands and what comes next.
-Updated 2026-11-15. If this file and an archived plan disagree, this file wins.
+Updated 2026-11-16. If this file and an archived plan disagree, this file wins.
 
 ## What FTPunk is
 
 A native iPhone and Mac app for **FTP ramp tests** on a smart trainer (Elite Suito-T, ERG),
 with an optional external power meter (Favero Assioma) and heart-rate strap. Around the test:
 structured workouts, free ERG / resistance rides, history and progress, optional Intervals.icu
-upload and calendar download, and Chaindance, the night-city ride visual.
+upload and calendar download. Chaindance is parked outside the native build in `Parked/Chaindance/`.
 
 Fixed principles:
 
@@ -19,9 +19,11 @@ Fixed principles:
 - The trainer is only ever controlled by the ride engine. Visuals, imports and integrations
   never send trainer commands.
 
-## Where it stands (2026-11-15)
+## Where it stands (2026-11-16)
 
-Built and covered by tests (392 Swift tests, 301 web tests, iOS + Mac builds pass):
+Built and covered by tests (369 active Swift tests, 301 web tests, iOS + Mac builds pass):
+
+- **Plan 13 (2026-11-16, native):** implemented and archived. Mac hover/pressed styling, visible Home/Esc navigation from pre-flight, padded Progress activity cards and badge fixtures, calendar history for the last seven days with ridden marks, shared interval chart/table in wide pre-flight, current-step profile outline and step count. Chaindance drawing code, motion and visual-only tests are parked in `Parked/Chaindance/`; native visual controls/scenarios are removed, stored preferences remain untouched, and coaching/standing rules and dashboard styles stay built. Every ride uses its existing no-visual layout. Training power matching uses separate constants; the FTP test keeps the default ramp matcher. Final training values: 2 s smoothing, max(3 %, 8 W) fade shortfall for 3 s, settling 4 s up / 12 s down, 30 s gain-learning window and 2 W command threshold. The 58-minute synthetic ride passes all targets: work 220.324/220.854/220.621 W, recovery 121.202/119.623/120.493 W, first 15 s 217.220/223.160/220.691 W, 6 s fade hold and 16 warm-up changes; a genuine fade is held after 7 s without rising load. Pure training log rules add step summaries and throttled hold start/end events. Verified: 369 Swift tests and both CI builds pass; project regenerated; protected ramp matcher tests unchanged; no fixture or web diff. Rebuilt the stopped `dist/FTPunk.app` and verified its signature/fonts, without launching it. No app/simulator/browser launch or screenshot. Hover states, all on-screen appearance, native interaction/VoiceOver and real trainer behaviour remain unverified. No owner CSV supplied for replay. Work remains uncommitted on `main` as requested.
 
 - **Plan 12 (2026-11-15, native):** implemented shared typography, light/dark surfaces, pill actions, fields and setting rows; Mac sidebar with devices/rider controls; wide Home with Next up, featured library and Mine; inline device scanning; larger workout detail; shared result/history summary, current-FTP delta, combined chart and per-step averages; merged manual/synced/ramp FTP trend, hidden debug activities, and Settings section/detail panes. The owner confirmed the fixed hover line and reported normal-window/light-theme issues and a long-ride freeze. Corrections 21–27 respect the title-bar safe area, pair segment/switch colours, style Refresh, fill/style the Progress empty card, keep the six featured cards in three columns, cache summary chart geometry, remove the hover readout's ScrollView/intrinsic sizing, and accumulate live workout HR/read recent power without full-history scans on redraw. Live summary totals are memoized by recording revision. `app-summary-long` adds a 3,240-second ride with 9,647 samples and 3,214 HR points; Debug geometry construction measured about 9 ms, with cache reuse across 1,000 unchanged updates. Verified: 392 Swift tests, both CI builds and `git diff --check`. Rebuilt `dist/FTPunk.app` while stopped; signature and font resources verified, with no agent launch or visual review. Preview scenarios: `app-home`, `app-summary`, `app-summary-long`, `app-progress`, `app-settings` at 1470×923. Owner visual recheck of these corrections and real pointer/layout performance, native dialogs/VoiceOver execution and hardware scan behaviour remain unverified. Plan stays in `next/` for review; the owner authorized committing and pushing the implementation on 2026-11-15. Plan 11 was committed and pushed as `b618ac8` before starting this work.
 
@@ -48,9 +50,7 @@ Built and covered by tests (392 Swift tests, 301 web tests, iOS + Mac builds pas
   connection per rider, a consent sheet after every finished ride (per-rider toggle, never silent),
   confirmed FIT upload queue, calendar download, FTP and weight sync (field names verified against a
   live account), explicit User-Agent on every request.
-- **Chaindance** (the ride visual): standing sprint; strip and Large modes. Large is a taller raster (96 rows: extra
-  sky with stars, moon and tower tips, the readout in the sky band, a two-column layout on wide windows). The strip is
-  pixel-identical to before (fingerprint test). Not looked at on a screen yet.
+- **Chaindance is parked** outside the native build in `Parked/Chaindance/`, with its drawing code and visual-only tests preserved. The coaching and standing rules remain built; stored visual preferences are untouched. The web app retains its visual and shared fingerprint fixture.
 - Activity export: FIT (own encoder, field numbers checked against FIT profile 21.221; decoded with fitdecode/fitparse),
   TCX, CSV, JSON from the activity detail and the result screen; save panel / Files plus Share on iOS.
 - **Workout builder:** the riders' own workouts as blocks or text (a documented subset of the Intervals.icu syntax), % FTP and
@@ -159,17 +159,18 @@ Owner clarifications (2026-11-13): cyan overrides the Next tile during the last 
 | 10 | [Quick fixes](archive/10-quick-fixes.md) (implemented and reviewed 2026-11-13; no functional deviations): workout cards for VoiceOver, Chaindance off by default, sync summary, menu bar | S |
 | 11 | [Ride dashboard readable from 2 m](archive/11-ride-dashboard.md) (implemented 2026-11-14; final two visual checks unverified): one layout for workout, FTP test and free ride, 3 s power, no scrolling | L |
 | 12 | [The app around the ride](next/12-app-around-the-ride.md) (implemented 2026-11-14; owner review pending): tokens, shell, Home, summary, Progress, Settings | L |
-| 13 | [Walkthrough fixes, Chaindance parked, steadier power matching](next/13-walkthrough-fixes-and-matching.md) (written 2026-11-15; not started): back from pre-flight, Progress rows, last 7 days in the calendar card, hover states, intervals in pre-flight, current step and step count on the dashboard, Chaindance out of the build, workout power matching (the FTP test's matcher is unchanged) | M–L |
+| 13 | [Walkthrough fixes, Chaindance parked, steadier power matching](archive/13-walkthrough-fixes-and-matching.md) (implemented 2026-11-16; visual review unverified): back from pre-flight, Progress rows, last 7 days in the calendar card, hover states, intervals in pre-flight, current step and step count on the dashboard, Chaindance out of the build, workout power matching (the FTP test's matcher is unchanged) | M–L |
+| 14 | [Rides that survive interruptions, recording from the first crank turn](next/14-ride-interruptions-and-recording.md) (planned 2026-12-04, from the owner's 4 Dec workouts): reconnect lost devices, a dropped device or stale data pauses a workout instead of ending it, record from the first crank turn, ask about power matching once, current-interval outline fits its bar, auto-pause after 2 s (the FTP test is unchanged) | M |
 
 ## Parked (deliberately not now)
 
 Each item needs a decision from the owner before a plan is written.
 
 - Web port of the plan 11 ride dashboard (native first).
+- FTP test: let a device drop during the warm-up pause and wait like a workout (plan 14 leaves the test unchanged).
 - Power matching: remember the last warm trainer model per trainer (contradicts the 2026-11-04 decision); give the FTP test plan 13's fade guard (plan 13 leaves the test untouched).
 - Web: park Chaindance there too and port plan 13's workout matcher tuning (the web app keeps both as they are for now).
 - Correct the singular calendar sync summary (“1 cycling workout”); owner deferred the wording fix and test on 2026-11-13.
-- Add a Chaindance-off preview scenario: `--debug-preview` currently forces `.strip`, so previews cannot demonstrate the fresh-settings default.
 - Web: Intervals.icu OAuth in the browser (needs a client secret, so a server; conflicts with local only). An own
   domain for the web app, so its storage isn't shared with the owner's other `github.io` sites.
 - Web: Chaindance hashes scenery with 64-bit BigInt per pixel; measure on a slow device and switch to 32-bit arithmetic if needed (the fingerprint
