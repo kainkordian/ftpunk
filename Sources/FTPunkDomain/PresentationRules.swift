@@ -185,6 +185,16 @@ public struct DeviceSummary: Equatable, Sendable {
     public let description: String
     /// "Reconnecting Assioma…" while a lost trainer or power meter is being reached again; the pill shows it instead of "Devices".
     public let reconnectingText: String?
+    /// A dropped trainer / power meter that is being searched for again; the sidebar says "Reconnecting…" for it.
+    public var trainerReconnecting = false
+    public var powerReconnecting = false
+
+    /// The sidebar's word for one device row.
+    public static func rowWord(light: DeviceLight, required: Bool, reconnecting: Bool) -> String {
+        if light == .ready { return "Ready" }
+        if reconnecting { return "Reconnecting…" }
+        return required ? "Offline" : "Optional"
+    }
 
     /// `trainerReconnecting` and `powerReconnecting` carry the name of a device that dropped and is being reconnected.
     public static func make(mock: Bool, trainerConnected: Bool, trainerReady: Bool, powerSource: PowerSource,
@@ -203,7 +213,19 @@ public struct DeviceSummary: Equatable, Sendable {
         let reconnecting = names.isEmpty ? nil : "Reconnecting \(names.joined(separator: " and "))…"
         var description = "Trainer \(word(trainerLight)). Power from \(powerSource == .trainer ? "trainer" : "external meter") \(word(powerLight)). Heart rate \(word(heartLight))."
         if let reconnecting { description += " " + reconnecting }
-        return DeviceSummary(trainer: trainerLight, power: powerLight, heartRate: heartLight, description: description, reconnectingText: reconnecting)
+        return DeviceSummary(trainer: trainerLight, power: powerLight, heartRate: heartLight, description: description, reconnectingText: reconnecting,
+                             trainerReconnecting: trainerAway, powerReconnecting: meterAway)
+    }
+}
+
+/// The status line under "Trainer control" in the Devices sheet. It speaks only about the trainer, never about
+/// another device the general Bluetooth status may be describing.
+public enum TrainerControlText {
+    public static func make(ready: Bool, connectedName: String?, reconnectingName: String?, status: String) -> String {
+        if ready { return "ERG control confirmed" }
+        if connectedName != nil { return status }
+        if let reconnectingName { return "Trainer \(reconnectingName) lost, reconnecting…" }
+        return "Connect a trainer to enable ERG control."
     }
 }
 

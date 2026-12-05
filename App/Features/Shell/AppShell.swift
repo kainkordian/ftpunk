@@ -60,8 +60,8 @@ struct SidebarShell: View {
                 Button { showDevices = true } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DEVICES").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary)
-                    device("Trainer", light: model.deviceSummary.trainer, required: true)
-                    device("Power meter", light: model.deviceSummary.power)
+                    device("Trainer", light: model.deviceSummary.trainer, required: true, reconnecting: model.deviceSummary.trainerReconnecting)
+                    device("Power meter", light: model.deviceSummary.power, reconnecting: model.deviceSummary.powerReconnecting)
                     device("Heart rate", light: model.deviceSummary.heartRate)
                     if model.demoMode { StatusPill(text: "Mock sensors", symbol: "ladybug", tone: .warning) }
                     Text("Connect").ftpText(.headline).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Theme.accent)
@@ -84,13 +84,15 @@ struct SidebarShell: View {
             .sheet(isPresented: $showDevices) { DevicesSheet(model: model) }
             .sheet(isPresented: $showRiders) { RiderSheet(model: model) }
     }
-    private func device(_ title: String, light: DeviceLight, required: Bool = false) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: light == .attention ? "exclamationmark.triangle.fill" : "circle.fill")
-                .font(.ftp(10)).foregroundStyle(light == .ready ? Theme.accent : required ? Theme.warning : Theme.secondary)
+    private func device(_ title: String, light: DeviceLight, required: Bool = false, reconnecting: Bool = false) -> some View {
+        let away = reconnecting && light != .ready
+        let tone = light == .ready ? Theme.accent : (required || away) ? Theme.warning : Theme.secondary
+        return HStack(spacing: 8) {
+            Image(systemName: away ? "arrow.triangle.2.circlepath" : light == .attention ? "exclamationmark.triangle.fill" : "circle.fill")
+                .font(.ftp(10)).foregroundStyle(tone)
             Text(title).ftpText(.footnote, weight: .semibold)
             Spacer(minLength: 0)
-            Text(light == .ready ? "Ready" : required ? "Offline" : "Optional").ftpText(.footnote).foregroundStyle(light == .ready ? Theme.accent : required ? Theme.warning : Theme.secondary)
+            Text(DeviceSummary.rowWord(light: light, required: required, reconnecting: reconnecting)).ftpText(.footnote).foregroundStyle(tone)
         }.frame(minHeight: 30).accessibilityElement(children: .combine)
     }
 }

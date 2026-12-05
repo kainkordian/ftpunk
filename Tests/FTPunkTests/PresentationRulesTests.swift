@@ -282,3 +282,22 @@ private func ready(_ kind: RideKindID = .ftpTest, _ change: (inout StartReadines
     let back = DeviceSummary.make(mock: false, trainerConnected: true, trainerReady: true, powerSource: .trainer, externalMeterConnected: true, heartRateConnected: true, trainerReconnecting: "Suito")
     #expect(back.reconnectingText == nil)
 }
+
+@Test func theSidebarSaysReconnectingForADroppedMeterEvenAfterPowerFallsBackToTheTrainer() {
+    // Idle drop: power has fallen back to the trainer, which is not connected either.
+    let idle = DeviceSummary.make(mock: false, trainerConnected: false, trainerReady: false, powerSource: .trainer, externalMeterConnected: false, heartRateConnected: false, powerReconnecting: "Assioma")
+    #expect(idle.powerReconnecting && !idle.trainerReconnecting)
+    #expect(DeviceSummary.rowWord(light: idle.power, required: false, reconnecting: idle.powerReconnecting) == "Reconnecting…")
+    #expect(DeviceSummary.rowWord(light: idle.trainer, required: true, reconnecting: idle.trainerReconnecting) == "Offline")
+    #expect(DeviceSummary.rowWord(light: .off, required: false, reconnecting: false) == "Optional")
+    let back = DeviceSummary.make(mock: false, trainerConnected: false, trainerReady: false, powerSource: .externalPowerMeter, externalMeterConnected: true, heartRateConnected: false, powerReconnecting: "Assioma")
+    #expect(!back.powerReconnecting && DeviceSummary.rowWord(light: back.power, required: false, reconnecting: back.powerReconnecting) == "Ready")
+}
+
+@Test func trainerControlSpeaksOnlyAboutTheTrainer() {
+    let meterStatus = "Reconnecting Assioma…"
+    #expect(TrainerControlText.make(ready: false, connectedName: nil, reconnectingName: nil, status: meterStatus) == "Connect a trainer to enable ERG control.")
+    #expect(TrainerControlText.make(ready: false, connectedName: nil, reconnectingName: "Suito", status: meterStatus) == "Trainer Suito lost, reconnecting…")
+    #expect(TrainerControlText.make(ready: false, connectedName: "Suito", reconnectingName: nil, status: "Discovering trainer services…") == "Discovering trainer services…")
+    #expect(TrainerControlText.make(ready: true, connectedName: "Suito", reconnectingName: nil, status: meterStatus) == "ERG control confirmed")
+}

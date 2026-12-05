@@ -65,7 +65,8 @@ struct DevicesSheet: View {
                                 Task { do { try await model.bluetooth.prepareTrainer() } catch { model.errorMessage = error.localizedDescription } }
                             }
                         }
-                        Label(model.bluetooth.trainerReady ? "ERG control confirmed" : model.bluetooth.status,
+                        Label(TrainerControlText.make(ready: model.bluetooth.trainerReady, connectedName: model.bluetooth.names[.trainer],
+                                                     reconnectingName: model.bluetooth.links.reconnectingName(.trainer), status: model.bluetooth.status),
                               systemImage: model.bluetooth.trainerReady ? "checkmark.shield" : "antenna.radiowaves.left.and.right")
                             .ftpText(.footnote).foregroundStyle(Theme.secondary)
                         if let range = model.bluetooth.powerRange {
