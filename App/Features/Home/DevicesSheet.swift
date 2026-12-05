@@ -15,11 +15,7 @@ struct DevicesSheet: View {
     private var powerMode: Binding<PowerMode> {
         Binding(
             get: { PowerMode.resolve(powerSource: model.powerSource, matchingEnabled: model.powerMatchingEnabled, meterConnected: meterConnected) },
-            set: { mode in
-                let values = mode.settings(currentMatching: model.powerMatchingEnabled)
-                model.powerSource = values.powerSource
-                model.powerMatchingEnabled = values.matchingEnabled
-            })
+            set: { model.choosePowerMode($0) })
     }
 
     /// "Trainer reads 4 % high at 200 W", from this ride's estimate (or the last ride's, once it is over).
@@ -45,7 +41,7 @@ struct DevicesSheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                             DeviceStatusRow(role: role, connectedName: model.bluetooth.names[role],
                                             detail: role == .trainer ? (model.bluetooth.trainerReady ? "ERG ready" : model.bluetooth.status) : nil,
-                                    problem: model.bluetooth.problems[role]) { self.role = self.role == role ? nil : role; scanGeneration += 1 }
+                                    problem: model.bluetooth.problems[role], reconnectingName: model.bluetooth.links.reconnectingName(role)) { self.role = self.role == role ? nil : role; scanGeneration += 1 }
                                 .disabled(model.isBusy)
                             if self.role == role { scanRow(role) }
                             }
@@ -101,14 +97,13 @@ struct DevicesSheet: View {
             ForEach(nearby) { device in
                 Button(device.name) {
                     model.bluetooth.connect(device, as: role)
-                    if role == .pedals { model.powerSource = .externalPowerMeter }
                     self.role = nil; model.bluetooth.stopScanning()
                 }.buttonStyle(FTPunkSecondaryButtonStyle())
             }
             if scanTimedOut && nearby.isEmpty { Text("No devices found. Wake the sensor and close other apps controlling it.").foregroundStyle(Theme.secondary) }
             if scanTimedOut { Button("Scan again") { scanGeneration += 1 }.buttonStyle(FTPunkSecondaryButtonStyle()) }
-            if model.bluetooth.names[role] != nil {
-                Button("Disconnect \(role.title)", role: .destructive) {
+            if model.bluetooth.names[role] != nil || model.bluetooth.links.state(role) == .reconnecting {
+                Button(model.bluetooth.names[role] == nil ? "Stop reconnecting \(role.title)" : "Disconnect \(role.title)", role: .destructive) {
                     model.bluetooth.disconnect(role)
                     if role == .pedals { model.powerSource = .trainer }
                     self.role = nil
@@ -137,7 +132,6 @@ struct DevicePicker: View {
                 ForEach(model.bluetooth.nearby.filter { $0.roles.contains(role) }) { device in
                     Button {
                         model.bluetooth.connect(device, as: role)
-                        if role == .pedals { model.powerSource = .externalPowerMeter }
                         dismiss()
                     } label: {
                         VStack(alignment: .leading) {
@@ -146,8 +140,8 @@ struct DevicePicker: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                 }
-                if model.bluetooth.names[role] != nil {
-                    Button("Disconnect \(role.title)", role: .destructive) {
+                if model.bluetooth.names[role] != nil || model.bluetooth.links.state(role) == .reconnecting {
+                    Button(model.bluetooth.names[role] == nil ? "Stop reconnecting \(role.title)" : "Disconnect \(role.title)", role: .destructive) {
                         model.bluetooth.disconnect(role)
                         if role == .pedals { model.powerSource = .trainer }
                         dismiss()

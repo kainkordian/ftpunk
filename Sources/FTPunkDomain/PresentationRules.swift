@@ -183,18 +183,27 @@ public struct DeviceSummary: Equatable, Sendable {
     public let power: DeviceLight
     public let heartRate: DeviceLight
     public let description: String
+    /// "Reconnecting Assioma…" while a lost trainer or power meter is being reached again; the pill shows it instead of "Devices".
+    public let reconnectingText: String?
 
+    /// `trainerReconnecting` and `powerReconnecting` carry the name of a device that dropped and is being reconnected.
     public static func make(mock: Bool, trainerConnected: Bool, trainerReady: Bool, powerSource: PowerSource,
-                            externalMeterConnected: Bool, heartRateConnected: Bool) -> DeviceSummary {
+                            externalMeterConnected: Bool, heartRateConnected: Bool,
+                            trainerReconnecting: String? = nil, powerReconnecting: String? = nil) -> DeviceSummary {
         if mock {
-            return DeviceSummary(trainer: .ready, power: .ready, heartRate: .ready, description: "Mock sensors: trainer, power and heart rate simulated")
+            return DeviceSummary(trainer: .ready, power: .ready, heartRate: .ready, description: "Mock sensors: trainer, power and heart rate simulated", reconnectingText: nil)
         }
-        let trainerLight: DeviceLight = trainerConnected ? (trainerReady ? .ready : .attention) : .off
+        let trainerAway = trainerReconnecting != nil && !trainerConnected
+        let meterAway = powerReconnecting != nil && !externalMeterConnected
+        let trainerLight: DeviceLight = trainerConnected ? (trainerReady ? .ready : .attention) : (trainerAway ? .attention : .off)
         let powerLight: DeviceLight = powerSource == .trainer ? trainerLight : (externalMeterConnected ? .ready : .attention)
         let heartLight: DeviceLight = heartRateConnected ? .ready : .off
         func word(_ light: DeviceLight) -> String { light == .ready ? "ready" : light == .attention ? "needs attention" : "not connected" }
-        return DeviceSummary(trainer: trainerLight, power: powerLight, heartRate: heartLight,
-                             description: "Trainer \(word(trainerLight)). Power from \(powerSource == .trainer ? "trainer" : "external meter") \(word(powerLight)). Heart rate \(word(heartLight)).")
+        let names = [trainerAway ? trainerReconnecting : nil, meterAway ? powerReconnecting : nil].compactMap { $0 }
+        let reconnecting = names.isEmpty ? nil : "Reconnecting \(names.joined(separator: " and "))…"
+        var description = "Trainer \(word(trainerLight)). Power from \(powerSource == .trainer ? "trainer" : "external meter") \(word(powerLight)). Heart rate \(word(heartLight))."
+        if let reconnecting { description += " " + reconnecting }
+        return DeviceSummary(trainer: trainerLight, power: powerLight, heartRate: heartLight, description: description, reconnectingText: reconnecting)
     }
 }
 

@@ -36,7 +36,16 @@ extension AppModel {
     var deviceSummary: DeviceSummary {
         .make(mock: demoMode, trainerConnected: bluetooth.names[.trainer] != nil, trainerReady: bluetooth.trainerReady,
               powerSource: powerSource, externalMeterConnected: bluetooth.names[.pedals] != nil,
-              heartRateConnected: bluetooth.names[.heartRate] != nil)
+              heartRateConnected: bluetooth.names[.heartRate] != nil,
+              trainerReconnecting: bluetooth.links.reconnectingName(.trainer), powerReconnecting: bluetooth.links.reconnectingName(.pedals))
+    }
+
+    /// The paused panel's reason in plain words, or nil while the ride is not paused.
+    var pauseReasonText: String? {
+        guard let engine, engine.phase == .paused, let reason = engine.pauseReason else { return nil }
+        let reconnecting = !bluetooth.links.reconnectingRoles.isEmpty
+        let name = pauseDeviceName ?? bluetooth.links.reconnectingRoles.compactMap { bluetooth.links.reconnectingName($0) }.first
+        return InterruptionPolicy.panelText(reason: reason, deviceName: name, reconnecting: reconnecting)
     }
 
     /// FTP that library workouts resolve against: the rider's saved current FTP, then the setup selection.

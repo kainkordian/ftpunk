@@ -73,11 +73,12 @@ private func config() throws -> SessionConfiguration {
     #expect(points.last?.watts == Double(configuration.preset.cooldownPower))
 }
 
-@Test func autoPausePausesAfterThreeStoppedSecondsAndResumesAfterTwoPedalledOnes() {
+@Test func autoPausePausesAfterTwoStoppedSecondsAndResumesAfterTwoPedalledOnes() {
     var rule = AutoPause()
+    #expect(AutoPause.stopSeconds == 2)
     #expect(rule.update(time: 0, phase: .riding, power: 0, canResume: false) == nil)
-    #expect(rule.update(time: 2.9, phase: .riding, power: 0, canResume: false) == nil)
-    #expect(rule.update(time: 3, phase: .riding, power: 0, canResume: false) == .pause)
+    #expect(rule.update(time: 1.9, phase: .riding, power: 0, canResume: false) == nil)
+    #expect(rule.update(time: 2, phase: .riding, power: 0, canResume: false) == .pause)
     #expect(rule.update(time: 10, phase: .paused, power: 0, canResume: false) == nil)
     #expect(rule.update(time: 11, phase: .paused, power: 150, canResume: true) == nil)
     #expect(rule.update(time: 12.9, phase: .paused, power: 150, canResume: true) == nil)
@@ -87,14 +88,34 @@ private func config() throws -> SessionConfiguration {
 @Test func autoPauseIgnoresBriefStopsStaleReadingsAndManualPauses() {
     var rule = AutoPause()
     _ = rule.update(time: 0, phase: .riding, power: 0, canResume: false)
-    _ = rule.update(time: 2, phase: .riding, power: 120, canResume: true) // pedalling again: the count restarts
-    #expect(rule.update(time: 4, phase: .riding, power: 0, canResume: false) == nil)
+    _ = rule.update(time: 1.5, phase: .riding, power: 120, canResume: true) // pedalling again: the count restarts
+    #expect(rule.update(time: 3, phase: .riding, power: 0, canResume: false) == nil)
     #expect(rule.update(time: 6, phase: .riding, power: nil, canResume: false) == nil) // stale reading is not a stop
+    #expect(rule.update(time: 9, phase: .riding, power: nil, cadence: nil, canResume: false) == nil)
     // A pause the rider made is never resumed on its own.
     var manual = AutoPause()
     #expect(manual.update(time: 0, phase: .paused, power: 200, canResume: true) == nil)
     #expect(manual.update(time: 30, phase: .paused, power: 200, canResume: true) == nil)
     #expect(manual.update(time: 0, phase: .waiting, power: 0, canResume: false) == nil)
+}
+
+@Test func autoPausePausesOnCadenceAloneAndIgnoresAShortSoftPedallingDip() {
+    var cadenceOnly = AutoPause()
+    #expect(cadenceOnly.update(time: 0, phase: .riding, power: 80, cadence: 0, canResume: false) == nil)
+    #expect(cadenceOnly.update(time: 1.9, phase: .riding, power: 80, cadence: 0, canResume: false) == nil)
+    #expect(cadenceOnly.update(time: 2, phase: .riding, power: 80, cadence: 0, canResume: false) == .pause)
+    // A 1.5 s dip to 0 W with the cranks still turning never pauses, and the count starts over afterwards.
+    var dip = AutoPause()
+    #expect(dip.update(time: 0, phase: .riding, power: 0, cadence: 60, canResume: false) == nil)
+    #expect(dip.update(time: 1.5, phase: .riding, power: 0, cadence: 60, canResume: false) == nil)
+    #expect(dip.update(time: 1.6, phase: .riding, power: 90, cadence: 60, canResume: false) == nil)
+    #expect(dip.update(time: 3, phase: .riding, power: 0, cadence: 60, canResume: false) == nil)
+    #expect(dip.update(time: 4.9, phase: .riding, power: 0, cadence: 60, canResume: false) == nil)
+    #expect(dip.update(time: 5, phase: .riding, power: 0, cadence: 60, canResume: false) == .pause)
+    // A missing cadence reading alone is not a stop.
+    var missing = AutoPause()
+    #expect(missing.update(time: 0, phase: .riding, power: 100, cadence: nil, canResume: false) == nil)
+    #expect(missing.update(time: 10, phase: .riding, power: 100, cadence: nil, canResume: false) == nil)
 }
 
 @Test func targetSeriesCanStartPartWayThrough() throws {

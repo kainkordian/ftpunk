@@ -271,3 +271,14 @@ private func ready(_ kind: RideKindID = .ftpTest, _ change: (inout StartReadines
                                             sprintPower: 700, sprintPeak: 700))
     #expect(sprint.posture == .standing && CoachingText.line(for: sprint, phase: .riding) == "Sprint — out of the saddle is fine.")
 }
+
+@Test func aLostDeviceBeingReconnectedShowsInTheDevicesSummary() {
+    let away = DeviceSummary.make(mock: false, trainerConnected: true, trainerReady: true, powerSource: .externalPowerMeter, externalMeterConnected: false, heartRateConnected: true, powerReconnecting: "Assioma")
+    #expect(away.power == .attention && away.trainer == .ready)
+    #expect(away.reconnectingText == "Reconnecting Assioma…" && away.description.hasSuffix("Reconnecting Assioma…"))
+    let both = DeviceSummary.make(mock: false, trainerConnected: false, trainerReady: false, powerSource: .trainer, externalMeterConnected: false, heartRateConnected: false, trainerReconnecting: "Suito", powerReconnecting: "Assioma")
+    #expect(both.trainer == .attention && both.reconnectingText == "Reconnecting Suito and Assioma…")
+    // Back again: nothing to say.
+    let back = DeviceSummary.make(mock: false, trainerConnected: true, trainerReady: true, powerSource: .trainer, externalMeterConnected: true, heartRateConnected: true, trainerReconnecting: "Suito")
+    #expect(back.reconnectingText == nil)
+}

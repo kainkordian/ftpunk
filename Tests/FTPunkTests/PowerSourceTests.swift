@@ -140,3 +140,44 @@ import FTPunkStorage
         #expect(PowerMode.resolve(powerSource: values.powerSource, matchingEnabled: values.matchingEnabled, meterConnected: true) == mode)
     }
 }
+
+@Test func aMeterBecomingReadyAsksOnlyUntilAModeHasBeenChosen() {
+    // Never chosen: ask. Chosen: apply that mode, whatever it is. Busy: leave everything alone.
+    #expect(PowerModeMemory.onMeterReady(remembered: nil, busy: false) == .ask)
+    for mode in PowerMode.allCases {
+        #expect(PowerModeMemory.onMeterReady(remembered: mode, busy: false) == .apply(mode))
+        #expect(PowerModeMemory.onMeterReady(remembered: mode, busy: true) == .nothing)
+    }
+    #expect(PowerModeMemory.onMeterReady(remembered: nil, busy: true) == .nothing)
+}
+
+@Test func anEarlierMatchingChoiceCountsAsAChosenModeAndNothingElseDoes() {
+    #expect(PowerModeMemory.initial(storedRawValue: nil, legacyMatchingEnabled: nil) == nil)
+    #expect(PowerModeMemory.initial(storedRawValue: nil, legacyMatchingEnabled: true) == .meterMatched)
+    #expect(PowerModeMemory.initial(storedRawValue: nil, legacyMatchingEnabled: false) == .meterRecordOnly)
+    // A stored mode wins over the old key; an unknown stored value falls back to the old key.
+    #expect(PowerModeMemory.initial(storedRawValue: "trainer", legacyMatchingEnabled: true) == .trainer)
+    #expect(PowerModeMemory.initial(storedRawValue: "nonsense", legacyMatchingEnabled: nil) == nil)
+    #expect(PowerModeMemory.initial(storedRawValue: "nonsense", legacyMatchingEnabled: false) == .meterRecordOnly)
+    #expect(PowerModeMemory.mode(forMatching: true) == .meterMatched && PowerModeMemory.mode(forMatching: false) == .meterRecordOnly)
+}
+
+@Test @MainActor func theChosenModeIsAppliedSilentlyOnEveryLaterMeterReady() async throws {
+    let model = try AppModel(store: LocalStore(inMemory: true), preview: true)
+    #expect(model.rememberedPowerMode == nil)
+    model.externalMeterReady(name: "Assioma")
+    #expect(model.powerMatchingPrompt == "Assioma")
+    model.choosePowerMatching(false)
+    #expect(model.rememberedPowerMode == .meterRecordOnly && model.powerSource == .externalPowerMeter && !model.powerMatchingEnabled)
+    // A reconnect never asks and keeps the choice.
+    model.externalMeterReady(name: "Assioma")
+    #expect(model.powerMatchingPrompt == nil && model.powerSource == .externalPowerMeter && !model.powerMatchingEnabled)
+    // The rider picks trainer power in the Devices sheet: a reconnecting meter keeps trainer power.
+    model.choosePowerMode(.trainer)
+    #expect(model.rememberedPowerMode == .trainer && model.powerSource == .trainer)
+    model.externalMeterReady(name: "Assioma")
+    #expect(model.powerMatchingPrompt == nil && model.powerSource == .trainer)
+    model.choosePowerMode(.meterMatched)
+    model.externalMeterReady(name: "Assioma")
+    #expect(model.powerSource == .externalPowerMeter && model.powerMatchingEnabled)
+}

@@ -69,6 +69,9 @@ public enum IntensityZone: Int, CaseIterable, Comparable, Sendable {
 /// One bar (or sloped ramp) of a profile chart. Positions are fractions of the chart: `start`/`end` across the
 /// duration, `startHeight`/`endHeight` up the fixed intensity scale (0 at 0 % FTP, 1 at `WorkoutProfile.scaleMaxPercent`).
 public struct ProfileBar: Equatable, Sendable {
+    /// The plan step this bar belongs to (an index into `plan.steps`). Today every step is one bar, so it equals the
+    /// bar's position; drawing code uses this field, never the position, to find the bars of a step.
+    public let step: Int
     public let start: Double
     public let end: Double
     public let startHeight: Double
@@ -90,8 +93,8 @@ public extension WorkoutProfile {
         let ftp = plan.ftpWatts.flatMap { $0 > 0 ? $0 : nil }
         let reference = ftp.map { $0 * scaleMaxPercent / 100 } ?? max(1, peakWatts(for: plan, intensity: intensity))
         func height(_ watts: Double) -> Double { min(1, max(0, watts / reference)) }
-        return segments.map { segment in
-            ProfileBar(start: segment.start / total, end: segment.end / total,
+        return segments.enumerated().map { index, segment in
+            ProfileBar(step: index, start: segment.start / total, end: segment.end / total,
                        startHeight: height(segment.startWatts), endHeight: height(segment.endWatts),
                        zone: ftp.map { IntensityZone.zone(forFraction: segment.averageWatts / $0) })
         }

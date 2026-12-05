@@ -166,3 +166,24 @@ them on; turn Bluetooth off and on; let the Mac sleep for a minute while paused)
 file to `docs/archive/` and update the roadmap. Then ask the owner before any visual review;
 for it, capture `dash-workout` with the current-step outline and a paused dashboard with a
 "reconnecting" reason at 1470×923.
+
+## Implementation and verification (2026-12-04)
+
+All six steps are implemented; the FTP test's scoring, protocol and 72 % factor are untouched.
+
+1. **Reconnect.** `Sources/FTPunkDevices/DeviceLinks.swift` (pure state rules and event text, `DeviceLinksTests`), `BluetoothDevices.swift` (`links`, `onDeviceLost(role, name, reason)`, `onDeviceRestored(role, name, secondsAway)`, retry after a failed attempt, reconnect on powered on). Devices pill (`DeviceSummary.reconnectingText`), Devices sheet and Settings rows say "Reconnecting NAME…"; the sheet offers "Stop reconnecting".
+2. **Interrupted workouts wait.** `Sources/FTPunkDomain/RideInterruption.swift` (`PauseReason`, `InterruptionPolicy.action`, panel text), `RampEngine.pause(at:reason:detail:)`, `AppModel.handleInterruption`. The dashboard strip shows the reason; the header offers Resume and "Save and end". Rider-initiated pauses and the FTP test are unchanged. Tests: `RideInterruptionTests`, updated `TrainingTests` and `TrainingPauseTests`.
+3. **Record from the first crank turn.** The engine keeps waiting readings out of the recording (`liveSession` still shows them), rebases time 0 and `startedAt` at the turn and adds the time-0 event. A ride ended while waiting is deleted and `ResultView` shows "Nothing recorded". `RecordFromFirstTurnTests` replays a ramp with 0 s and 30 s of waiting: same FTP, best minute, ramp duration, outcome and samples.
+4. **Power matching asked once.** `Sources/FTPunkDomain/PowerMode.swift` (moved from `App/`; `PowerModeMemory`, `MeterReadyAction`), stored in UserDefaults and migrated from `powerMatchingEnabled`. Tests in `PowerSourceTests`.
+5. **Outline fits its bar.** `WorkoutProfileGeometry.swift` and `WorkoutProfileGeometryTests`.
+6. **Auto-pause after 2 s.** `AutoPause` in `RideSummary.swift`; tests updated and extended.
+
+Deviations and notes:
+- `onDeviceRestored` also carries the name and the seconds away (the plan listed only the role); the event text omits the role, as in the plan's examples.
+- The connect button no longer pre-selects the meter as power source (step 4 decides it).
+- A rider's own disconnect of an essential device mid-workout now pauses instead of ending the ride.
+- Rebasing drops events before the first turn and keeps only samples from the turn on. The preview fixture's engine date moved 60 s earlier so seeded recordings keep their dates.
+- Three non-ramp tests were adjusted: a boundary test and a pause-before-pedalling test (times relative to the rebase) and the loss/clock-jump test (now expects a pause).
+
+Verified: `swift test` 399 tests pass; iOS and Mac CI builds pass; `git diff contracts/fixtures/` is empty.
+Unverified: real Bluetooth reconnects, Bluetooth off/on and Mac sleep (checks added to `docs/DEVICE_CHECKS.md`), and the visual review (`dash-workout` with the outline, a paused dashboard with a reconnecting reason at 1470×923), which needs the owner's permission.

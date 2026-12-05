@@ -58,7 +58,7 @@ struct DashHeader: View {
                                     shortcut: KeyboardShortcut("f", modifiers: [.command, .shift]), identifier: "hold-to-finish", dashboardScale: scale) { model.finishRamp() }
                     .frame(maxWidth: 190 * scale)
             }
-            Button("Stop & save") { model.stop() }.keyboardShortcut(".", modifiers: .command).accessibilityIdentifier("stop-save")
+            Button(paused ? "Save and end" : "Stop & save") { model.stop() }.keyboardShortcut(".", modifiers: .command).accessibilityIdentifier("stop-save")
             Menu {
                 if training { Button((model.previewDashboardMore ?? more) ? "Chart" : "More metrics") { let value = model.previewDashboardMore ?? more; model.previewDashboardMore = nil; more = !value }.keyboardShortcut("m", modifiers: []) }
                 if engine.session.isDemo { Button("Debug controls…", action: showDebug) }
@@ -97,7 +97,7 @@ struct DashHeader: View {
                     HoldToConfirmButton(title: "Hold to finish", accessibilityActionName: "Finish ramp now",
                                         shortcut: KeyboardShortcut("f", modifiers: [.command, .shift]), identifier: "hold-to-finish", dashboardScale: scale) { model.finishRamp() }
                 }
-                Button("Stop & save") { model.stop() }.keyboardShortcut(".", modifiers: .command).accessibilityIdentifier("stop-save")
+                Button(paused ? "Save and end" : "Stop & save") { model.stop() }.keyboardShortcut(".", modifiers: .command).accessibilityIdentifier("stop-save")
             }
         }.buttonStyle(DashButtonStyle(scale: max(0.8, scale)))
     }

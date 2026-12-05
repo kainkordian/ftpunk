@@ -83,6 +83,8 @@ struct UploadConsent: Identifiable {
         }
     }
     var powerMatchingPrompt: String?
+    /// The rider's last choice in the dialog or the Devices sheet. While nil, a meter becoming ready asks once.
+    private(set) var rememberedPowerMode: PowerMode?
     /// Workouts and free rides pause when the rider stops pedalling and resume when they start again. Not used by the FTP test.
     var autoPauseEnabled = true {
         didSet { if !preview { UserDefaults.standard.set(autoPauseEnabled, forKey: "autoPauseEnabled") } }
@@ -164,6 +166,10 @@ struct UploadConsent: Identifiable {
     private var cooldownReleaseSent = false
     private var trainerStoppedForCooldown = false
     private var lastCheckpoint = -1.0
+    /// The device behind the current pause, for the paused panel ("Assioma DUO lost, reconnecting…").
+    private(set) var pauseDeviceName: String?
+    /// True once the trainer release for the current pause has been started (also for pauses the engine made itself).
+    private var pauseSideEffectsDone = false
     private var finalizedID: UUID?
     private let network = NWPathMonitor()
     private var uploadRetry: Task<Void, Never>?
@@ -179,7 +185,13 @@ struct UploadConsent: Identifiable {
         if !preview { UserDefaults.standard.removeObject(forKey: "cyclepunkEnabled") } // the removed story's switch
         demoMode = preview
         autoPauseEnabled = preview ? true : (UserDefaults.standard.object(forKey: "autoPauseEnabled") as? Bool ?? true)
-        powerMatchingEnabled = preview ? true : (UserDefaults.standard.object(forKey: "powerMatchingEnabled") as? Bool ?? true)
+        powerMatchingEnabled = preview ? true : (UserDefaults.standard.object(forKey: PowerModeMemory.legacyMatchingKey) as? Bool ?? true)
+        if !preview {
+            let initial = PowerModeMemory.initial(storedRawValue: UserDefaults.standard.string(forKey: PowerModeMemory.key),
+                                                  legacyMatchingEnabled: UserDefaults.standard.object(forKey: PowerModeMemory.legacyMatchingKey) as? Bool)
+            if let initial { UserDefaults.standard.set(initial.rawValue, forKey: PowerModeMemory.key) }
+            rememberedPowerMode = initial
+        }
         try store.recoverInterruptedSessions()
         let savedRiders = try store.profiles()
         let availableRiders = savedRiders.isEmpty ? [RiderProfile()] : savedRiders
@@ -203,25 +215,79 @@ struct UploadConsent: Identifiable {
         bluetooth.onExternalMeterReady = { [weak self] in self?.externalMeterReady(name: $0) }
         bluetooth.onReading = { [weak self] in self?.receive($0) }
         bluetooth.onDeviceFailure = { [weak self] role, reason in
-            guard let self, self.isBusy, !self.demoMode else { return }
-            guard let configuration = self.preparingConfiguration ?? self.engine?.session.configuration,
-                  MeasurementRouting.isEssential(role, configuration: configuration) else { return }
-            self.interrupt(reason)
+            guard let self, self.isBusy, !self.demoMode, self.isEssential(role) else { return }
+            self.handleInterruption(role == .trainer ? .trainerError : .deviceLost, ride: reason,
+                                    pause: reason, deviceName: self.bluetooth.names[role])
+        }
+        bluetooth.onDeviceLost = { [weak self] role, name, reason in self?.deviceLost(role, name: name, reason: reason) }
+        bluetooth.onDeviceRestored = { [weak self] role, name, seconds in
+            guard let self, self.isActive, !self.demoMode else { return }
+            self.engine?.recordEvent(at: self.elapsed, message: DeviceEventText.reconnected(name: name, afterSeconds: seconds))
         }
         network.pathUpdateHandler = { [weak self] path in
             if path.status == .satisfied { Task { @MainActor [weak self] in await self?.flushUploads() } }
         }
         if !preview { network.start(queue: DispatchQueue(label: "FTPunk.network")) }
     }
+    private func isEssential(_ role: DeviceRole) -> Bool {
+        guard let configuration = preparingConfiguration ?? engine?.session.configuration else { return false }
+        return MeasurementRouting.isEssential(role, configuration: configuration)
+    }
+    /// Every device the running ride depends on is connected again and the trainer takes commands.
+    var essentialDevicesConnected: Bool {
+        guard !demoMode, let configuration = engine?.session.configuration else { return true }
+        return DeviceRole.allCases.allSatisfy { role in
+            !MeasurementRouting.isEssential(role, configuration: configuration) ||
+                (bluetooth.links.state(role) == .connected && (role != .trainer || bluetooth.trainerReady))
+        }
+    }
+    /// A trainer or power meter dropped and is being reconnected: log it, then let the ride's kind decide.
+    private func deviceLost(_ role: DeviceRole, name: String, reason: String) {
+        guard isBusy, !demoMode else { return }
+        if isActive { engine?.recordEvent(at: elapsed, message: DeviceEventText.lost(name: name, reason: reason)) }
+        guard isEssential(role) else { return }
+        handleInterruption(.deviceLost, ride: reason,
+                           pause: InterruptionPolicy.panelText(reason: .deviceLost, deviceName: name, reconnecting: true), deviceName: name)
+    }
+    /// A problem that used to end the ride. The FTP test still ends (`ride` is its reason); a workout or free ride
+    /// pauses and waits for the rider (`pause` is the log line), or only notes it when it is already paused.
+    private func handleInterruption(_ reason: PauseReason, ride: String, pause detail: String, deviceName: String? = nil) {
+        if isStarting { ownership.cancelStart(ride); return }
+        guard isActive, let engine else { return }
+        switch InterruptionPolicy.action(for: reason, hasTrainingPlan: engine.session.training != nil, phase: engine.phase) {
+        case .interrupt: interrupt(ride)
+        case .pause(let reason): pauseTraining(reason: reason, detail: detail, deviceName: deviceName)
+        case .logOnly: self.engine?.recordEvent(at: elapsed, message: detail)
+        case .ignore: break
+        }
+    }
+    /// A meter became ready (also after every reconnect). Asks only while the rider has never chosen a mode; afterwards
+    /// the chosen mode is applied silently, and nothing changes during a ride.
     func externalMeterReady(name: String) {
-        guard !isBusy else { return }
-        powerSource = .externalPowerMeter
-        powerMatchingPrompt = name
+        switch PowerModeMemory.onMeterReady(remembered: rememberedPowerMode, busy: isBusy) {
+        case .nothing: break
+        case .ask:
+            powerSource = .externalPowerMeter
+            powerMatchingPrompt = name
+        case .apply(let mode): applyPowerMode(mode)
+        }
     }
     func choosePowerMatching(_ enabled: Bool) {
         guard !isBusy else { powerMatchingPrompt = nil; return }
-        powerMatchingEnabled = enabled
+        choosePowerMode(PowerModeMemory.mode(forMatching: enabled))
         powerMatchingPrompt = nil
+    }
+    /// The rider chose a mode (in the dialog or the Devices sheet): apply it and remember it.
+    func choosePowerMode(_ mode: PowerMode) {
+        guard !isBusy else { return }
+        applyPowerMode(mode)
+        rememberedPowerMode = mode
+        if !preview { UserDefaults.standard.set(mode.rawValue, forKey: PowerModeMemory.key) }
+    }
+    private func applyPowerMode(_ mode: PowerMode) {
+        let values = mode.settings(currentMatching: powerMatchingEnabled)
+        powerSource = values.powerSource
+        powerMatchingEnabled = values.matchingEnabled
     }
     var isActive: Bool { engine?.phase.isActive == true }
     func tapAboutInfo() {
@@ -383,7 +449,7 @@ struct UploadConsent: Identifiable {
             powerMatcher = PowerMatcher(tuning: training == nil ? .ramp : .training); trainerWarmth.beginSession(); matchLogPhase = nil; trainingMatchLog = TrainingMatchingLog(); trainerPaused = false; trainingTransition = nil
             lastAcknowledgedTarget = demoMode ? nil : bluetooth.powerRange?.quantized(initialTarget)
             lastAcknowledgedResistance = demoMode ? nil : initialResistance
-            autoPause = AutoPause()
+            autoPause = AutoPause(); pauseDeviceName = nil; pauseSideEffectsDone = false
             engine = RampEngine(configuration: config, isDemo: demoMode, devices: demoMode ? [] : bluetooth.deviceSnapshots, training: training)
             try store.save(engine!.session)
             guard ownership.started(generation) else { throw SessionStartCancelled(reason: "Starting was cancelled.") }
@@ -411,6 +477,17 @@ struct UploadConsent: Identifiable {
             }
         }
     }
+    /// The engine starts its recording at the first crank turn and moves time 0 there. This clock follows, so every
+    /// time measured from `origin` (elapsed, heart-rate age, command start) stays on the engine's axis.
+    @discardableResult private func syncRebase() -> Double {
+        guard let shift = engine?.takeRebase(), shift > 0 else { return 0 }
+        origin += shift; elapsed = max(0, elapsed - shift)
+        heartRateTime = heartRateTime.map { $0 - shift }
+        commandStartedAt = commandStartedAt.map { $0 - shift }
+        lastCheckpoint = -1
+        trainerWarmth.beginSession() // a new clock for the trainer's energy count; the energy stays
+        return shift
+    }
     private func receive(_ reading: DeviceReading) {
         guard isActive, !demoMode else { return }
         guard let configuration = engine?.session.configuration,
@@ -430,18 +507,26 @@ struct UploadConsent: Identifiable {
         }
         elapsed = now - origin
         engine?.tick(at: elapsed)
+        syncRebase()
+        noteEnginePause()
         if autoPauseEnabled, let engine, engine.session.training != nil {
             let power = engine.lastPower.flatMap { elapsed - $0.time <= 2 ? $0.watts : nil }
-            switch autoPause.update(time: elapsed, phase: engine.phase, power: power, canResume: engine.canResume(at: elapsed)) {
-            case .pause: pauseTraining()
+            let cadence = engine.lastCadence.flatMap { elapsed - $0.time <= 2 ? $0.rpm : nil }
+            // An interruption (a lost device, no data, the Mac asleep) resumes by itself like a stop in pedalling does.
+            let interrupted = engine.pauseReason?.resumesAutomatically == true
+            switch autoPause.update(time: elapsed, phase: engine.phase, power: power, cadence: cadence,
+                                    canResume: engine.canResume(at: elapsed) && essentialDevicesConnected, pausedByInterruption: interrupted) {
+            case .pause: pauseTraining(reason: .automatic)
             case .resume: resumeTraining()
             case nil: break
             }
         }
         if warmthConnection != bluetooth.trainerConnections { warmthConnection = bluetooth.trainerConnections; trainerWarmth = TrainerWarmth(); trainerWarmth.beginSession() }
         if let reported = engine?.lastTrainerPower { trainerWarmth.add(reported) }
-        if !demoMode, let began = commandStartedAt, elapsed - began > 2 {
-            interrupt("Trainer target confirmation was delayed."); return
+        if !demoMode, engine?.phase != .paused, let began = commandStartedAt, elapsed - began > 2 {
+            handleInterruption(.trainerError, ride: "Trainer target confirmation was delayed.", pause: "Trainer target confirmation was delayed.", deviceName: bluetooth.names[.trainer])
+            if !isActive { finalize() }
+            return
         }
         if engine?.isFreewheelCooldown == true, !cooldownReleaseSent, targetTask == nil {
             // Stop ERG immediately after exhaustion, then record the chosen free-spin recovery.
@@ -457,7 +542,7 @@ struct UploadConsent: Identifiable {
                     self.trainerStoppedForCooldown = true
                     self.engine?.recordEvent(at: self.elapsed, message: "Trainer released for free-spin cooldown")
                 } catch {
-                    if self.ownership.canControl(generation) { self.interrupt(error.localizedDescription) }
+                    if self.ownership.canControl(generation) { self.trainerFault(error) }
                 }
             }
         }
@@ -473,7 +558,7 @@ struct UploadConsent: Identifiable {
                     guard self.ownership.canControl(generation), self.isActive, self.engine?.phase != .paused else { return }
                     self.lastAcknowledgedResistance = level
                     self.engine?.recordEvent(at: self.elapsed, message: "Trainer confirmed resistance \(Double(level) / 10)")
-                } catch { if self.ownership.canControl(generation) { self.interrupt(error.localizedDescription) } }
+                } catch { if self.ownership.canControl(generation) { self.trainerFault(error) } }
             }
         }
         if !demoMode, isActive, trainingControlTask == nil, let workoutTarget = engine?.targetPower, targetTask == nil {
@@ -496,7 +581,7 @@ struct UploadConsent: Identifiable {
                         self.lastAcknowledgedTarget = target
                         self.engine?.recordEvent(at: self.elapsed, message: "Trainer confirmed \(target) W (workout target \(workoutTarget) W)")
                     } catch {
-                        if self.ownership.canControl(generation) { self.interrupt(error.localizedDescription) }
+                        if self.ownership.canControl(generation) { self.trainerFault(error) }
                     }
                 }
             }
@@ -537,7 +622,7 @@ struct UploadConsent: Identifiable {
     }
     func advanceMock(seconds: Double) {
         guard demoMode, isActive, seconds.isFinite, seconds > 0 else { return }
-        let end = elapsed + min(seconds, 3600)
+        var end = elapsed + min(seconds, 3600)
         while elapsed < end && isActive {
             elapsed = min(end, elapsed + 0.5)
             let sample = mockStream.sample(at: elapsed, target: engine?.targetPower ?? (engine?.isFreewheelCooldown == true ? 0 : 100),
@@ -549,6 +634,8 @@ struct UploadConsent: Identifiable {
             heartRate = sample.heartRate
             if sample.heartRate != nil { heartRateTime = elapsed }
             engine?.receive(sample); engine?.tick(at: elapsed)
+            end -= syncRebase()
+            noteEnginePause()
         }
         checkpoint()
         if !isActive { finalize() }
@@ -561,20 +648,49 @@ struct UploadConsent: Identifiable {
         guard demoMode else { return }
         interrupt("Debug simulation: trainer connection lost.")
     }
-    func pauseTraining() {
-        guard isActive, trainingControlTask == nil, engine?.session.training != nil,
-              let generation = ownership.generation else { return }
+    func pauseTraining() { pauseTraining(reason: .manual) }
+    /// Pauses a workout or free ride. The rider's own pause and the stop-pedalling pause wait for the trainer to be free;
+    /// an interruption (a lost device, no data, a trainer fault) pauses at once, whatever the trainer is doing.
+    func pauseTraining(reason: PauseReason, detail: String? = nil, deviceName: String? = nil) {
+        guard isActive, engine?.session.training != nil, ownership.generation != nil else { return }
+        if !reason.isInterruption { guard trainingControlTask == nil else { return } }
         if !demoMode { elapsed = max(elapsed, ProcessInfo.processInfo.systemUptime - origin) }
-        guard engine?.pause(at: elapsed) == true else { if !isActive { finalize() }; return }
+        let paused = engine?.pause(at: elapsed, reason: reason, detail: detail) == true
+        syncRebase()
+        guard paused else {
+            if engine?.phase == .paused, let detail { engine?.recordEvent(at: elapsed, message: detail) }
+            if !isActive { finalize() }
+            return
+        }
+        pauseDeviceName = deviceName
+        beginPauseSideEffects()
+    }
+    /// A pause the engine made by itself (no data, the Mac asleep): the same release and checkpoint as the rider's own.
+    private func noteEnginePause() {
+        guard let engine, engine.phase == .paused, !pauseSideEffectsDone else { return }
+        switch engine.pauseReason {
+        case .staleData?: pauseDeviceName = bluetooth.names[engine.session.configuration.resolvedPowerSource.deviceRole ?? .trainer]
+        default: pauseDeviceName = nil
+        }
+        beginPauseSideEffects()
+    }
+    private func beginPauseSideEffects() {
+        guard let generation = ownership.generation else { return }
+        pauseSideEffectsDone = true
+        commandStartedAt = nil
         powerMatcher.restartSettle(at: elapsed)
-        if demoMode { trainerPaused = true }
-        else {
-            let pending = targetTask
+        let trainerAway = !demoMode && bluetooth.links.state(.trainer) != .connected
+        if demoMode || trainerAway {
+            // Nothing to release (no trainer, or it dropped and will be asked again when the rider resumes).
+            trainerPaused = true; lastAcknowledgedTarget = nil
+        } else {
+            let pending = targetTask, earlier = trainingControlTask
             trainingTransition = "Releasing trainer…"
             trainingControlTask = Task { [weak self] in
                 guard let self else { return }
                 defer { self.trainingControlTask = nil; self.trainingTransition = nil }
                 await pending?.value
+                await earlier?.value
                 guard self.ownership.canControl(generation), self.engine?.phase == .paused else { return }
                 do {
                     try await self.bluetooth.stopTrainer()
@@ -582,22 +698,31 @@ struct UploadConsent: Identifiable {
                     self.trainerPaused = true; self.lastAcknowledgedTarget = nil
                     self.engine?.recordEvent(at: self.elapsed, message: "Trainer release confirmed for pause")
                 } catch {
-                    if self.ownership.canControl(generation) { self.interrupt(error.localizedDescription) }
+                    if self.ownership.canControl(generation) { self.trainerFault(error) }
                 }
             }
         }
         checkpoint(force: true)
         if !isActive { finalize() }
     }
+    /// A trainer command failed: the FTP test ends, a workout or free ride pauses (or stays paused) and waits for the rider.
+    private func trainerFault(_ error: any Error) {
+        let text = error.localizedDescription
+        handleInterruption(.trainerError, ride: text, pause: text, deviceName: bluetooth.names[.trainer])
+    }
     func resumeTraining() {
         guard engine?.phase == .paused, trainingControlTask == nil, trainerPaused,
               let generation = ownership.generation, let target = engine?.resumeResistance ?? engine?.resumeTarget else { return }
         if !demoMode { elapsed = max(elapsed, ProcessInfo.processInfo.systemUptime - origin) }
+        guard essentialDevicesConnected else {
+            errorMessage = "Waiting for \(pauseDeviceName ?? "the lost device") to reconnect."; return
+        }
         guard engine?.canResume(at: elapsed) == true else {
             errorMessage = "Pedal until fresh power and cadence arrive, then resume."; return
         }
         if demoMode {
-            engine?.resume(at: elapsed); trainerPaused = false; powerMatcher.restartSettle(at: elapsed); checkpoint(force: true)
+            engine?.resume(at: elapsed); trainerPaused = false; pauseSideEffectsDone = false; pauseDeviceName = nil
+            powerMatcher.restartSettle(at: elapsed); checkpoint(force: true)
             if !isActive { finalize() }
             return
         }
@@ -613,16 +738,29 @@ struct UploadConsent: Identifiable {
                 guard self.ownership.canControl(generation), self.engine?.phase == .paused else { return }
                 self.elapsed = max(self.elapsed, ProcessInfo.processInfo.systemUptime - self.origin)
                 guard self.engine?.resume(at: self.elapsed) == true else {
-                    self.interrupt("Fresh movement was lost while resuming. The ride has been interrupted."); return
+                    // Fresh movement was lost while the trainer restarted: the ride simply stays paused.
+                    await self.releaseAfterFailedResume(generation)
+                    self.errorMessage = "Fresh movement was lost while resuming. Pedal until power and cadence arrive, then resume again."
+                    return
                 }
+                self.pauseSideEffectsDone = false; self.pauseDeviceName = nil
                 self.powerMatcher.restartSettle(at: self.elapsed); self.lastAcknowledgedTarget = self.bluetooth.powerRange?.quantized(target)
                 self.lastAcknowledgedResistance = self.engine?.resumeResistance
                 self.checkpoint(force: true)
                 if !self.isActive { self.finalize() }
             } catch {
-                if self.ownership.canControl(generation) { self.interrupt(error.localizedDescription) }
+                if self.ownership.canControl(generation) {
+                    await self.releaseAfterFailedResume(generation)
+                    self.trainerFault(error)
+                }
             }
         }
+    }
+    /// The trainer was (maybe) restarted for a resume that did not happen: stop it again and let the rider try once more.
+    private func releaseAfterFailedResume(_ generation: UUID) async {
+        guard ownership.canControl(generation), engine?.phase == .paused else { return }
+        try? await bluetooth.stopTrainer()
+        trainerPaused = true; lastAcknowledgedTarget = nil
     }
     func finishRamp() {
         guard engine?.phase == .ramp else { return }
@@ -657,8 +795,14 @@ struct UploadConsent: Identifiable {
               let generation = ownership.generation, ownership.beginFinishing(generation) else { return }
         finalizedID = session.id; timer?.cancel(); timer = nil
         var saved = false
-        do { try store.save(session); saved = true; try reload() }
-        catch { errorMessage = "Activity could not be saved: \(error.localizedDescription)" }
+        if engine?.recordedNothing == true {
+            // Ended before the first crank turn: there is nothing to keep (the row made when the ride began goes too).
+            do { try store.deleteSession(id: session.id); try reload() }
+            catch { errorMessage = "The empty ride could not be removed: \(error.localizedDescription)" }
+        } else {
+            do { try store.save(session); saved = true; try reload() }
+            catch { errorMessage = "Activity could not be saved: \(error.localizedDescription)" }
+        }
         if session.isDemo || trainerStoppedForCooldown {
             ownership.released(generation); setAwake(false)
             if saved { askToUploadAfterRide(session) }
@@ -837,7 +981,7 @@ struct UploadConsent: Identifiable {
                 self.lastAcknowledgedTarget = resistance ? nil : watts
                 self.lastAcknowledgedResistance = resistance ? level : nil
                 self.powerMatcher.restartSettle(at: self.elapsed); self.checkpoint(force: true)
-            } catch { if self.ownership.canControl(generation) { self.interrupt(error.localizedDescription) } }
+            } catch { if self.ownership.canControl(generation) { self.trainerFault(error) } }
         }
     }
 

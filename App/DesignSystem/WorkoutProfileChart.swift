@@ -49,6 +49,8 @@ struct WorkoutProfileChart: View {
                 var line = Path(); line.move(to: CGPoint(x: left, y: y)); line.addLine(to: CGPoint(x: size.width, y: y))
                 context.stroke(line, with: .color(Theme.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
+            let frames = WorkoutProfileGeometry.frames(bars: bars, size: size, left: left, dashboard: dashboard)
+            var outlined: [(path: Path, step: Int)] = []
             for (index, (bar, segment)) in zip(bars, segments).enumerated() {
                 let x0 = left + plotWidth * bar.start, x1 = left + plotWidth * bar.end
                 let y0 = size.height * (1 - bar.startHeight), y1 = size.height * (1 - bar.endHeight)
@@ -57,17 +59,27 @@ struct WorkoutProfileChart: View {
                 path.addLine(to: CGPoint(x: max(x0 + 1, x1 - 0.5), y: y1)); path.addLine(to: CGPoint(x: max(x0 + 1, x1 - 0.5), y: size.height))
                 path.closeSubpath()
                 let done = progressSeconds.map { $0 >= segment.end } ?? false
-                let dimmed = selected.map { $0 != index } ?? false
-                let state = WorkoutStepState.make(index: index, currentStep: currentStep, count: plan.steps.count)
+                let dimmed = selected.map { $0 != bar.step } ?? false
+                let state = WorkoutStepState.make(index: bar.step, currentStep: currentStep, count: plan.steps.count)
                 let fill = color(for: bar).opacity(state?.opacity ?? (done ? 0.4 : dimmed ? 0.6 : 1))
                 if dashboard {
                     var clipped = context
-                    let gap = 4 * size.height / 52
-                    let rect = CGRect(x: x0, y: min(y0, y1), width: max(1, x1 - x0 - gap), height: size.height - min(y0, y1))
-                    clipped.clip(to: Path(roundedRect: rect, cornerRadius: 8 * size.height / 52))
+                    clipped.clip(to: Path(roundedRect: frames[index].fill, cornerRadius: frames[index].fillCornerRadius))
                     clipped.fill(path, with: .color(fill))
                 } else { context.fill(path, with: .color(fill)) }
-                if selected == index || state == .current { context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2, lineJoin: .round)) }
+                if selected == bar.step || state == .current { outlined.append((path, bar.step)) }
+            }
+            // The outline is built from the same slot as the fill, inset by half the line, one shape per step.
+            for step in Set(outlined.map(\.step)).sorted() {
+                let own = frames.filter { $0.step == step }
+                let radius = own.first?.outlineCornerRadius ?? 0
+                let slanted = own.contains { $0.sloped }
+                let bounds = outlined.filter { $0.step == step }.reduce(into: Path()) { $0.addPath($1.path) }
+                for rect in WorkoutProfileGeometry.outlines(forStep: step, in: frames) {
+                    var shape = Path(roundedRect: rect, cornerRadius: radius)
+                    if slanted { shape = shape.intersection(bounds) } // a ramp's top slopes: keep the part under its line
+                    context.stroke(shape, with: .color(Theme.text), style: StrokeStyle(lineWidth: WorkoutProfileGeometry.outlineLineWidth, lineJoin: .round))
+                }
             }
             if heartRate.count >= 2 {
                 let bottom = dashboard ? Double(max(0, (heartRate.map(\.bpm).min() ?? 100) - 8)) : 0

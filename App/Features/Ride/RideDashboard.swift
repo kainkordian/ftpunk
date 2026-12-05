@@ -25,7 +25,7 @@ struct RideDashboard: View {
     @StateObject private var readingsModel: DashboardReadingsModel
     init(model: AppModel, engine: RampEngine) {
         self.model = model; self.engine = engine
-        _readingsModel = StateObject(wrappedValue: DashboardReadingsModel(session: engine.session, time: model.elapsed))
+        _readingsModel = StateObject(wrappedValue: DashboardReadingsModel(session: engine.liveSession, time: model.elapsed))
     }
 
     private var workout: Bool { engine.session.training?.kind == .workout }
@@ -93,8 +93,8 @@ struct RideDashboard: View {
             withAnimation(.easeOut(duration: 0.25)) { targetPulse = false }
         }
         .background { shortcuts }
-        .onChange(of: DashboardReadingsModel.Revision(session: engine.session, time: model.elapsed)) { _, _ in
-            readingsModel.update(session: engine.session, time: model.elapsed)
+        .onChange(of: DashboardReadingsModel.Revision(session: engine.liveSession, time: model.elapsed)) { _, _ in
+            readingsModel.update(session: engine.liveSession, time: model.elapsed)
         }
     }
 
@@ -321,7 +321,7 @@ struct RideDashboard: View {
     @ViewBuilder private func strip(_ m: DashboardMetrics) -> some View {
         if model.isFinishing || paused || model.trainingTransition != nil {
             DashTile(scale: m.scale, horizontalPadding: 24, verticalPadding: 12) {
-                Text(model.isFinishing ? "Confirming trainer stop…" : model.trainingTransition ?? "Paused · pedal to resume")
+                Text(model.isFinishing ? "Confirming trainer stop…" : model.trainingTransition ?? model.pauseReasonText ?? "Paused · pedal to resume")
                     .font(.ftp(m.caption, weight: .bold)).foregroundStyle(RideStyle.warning).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else if training && (model.previewDashboardMore ?? more) { DashMoreMetrics(session: engine.session, scale: m.scale, more: Binding(get: { model.previewDashboardMore ?? more }, set: { model.previewDashboardMore = nil; more = $0 }), previewReadings: model.previewDashboardReadings) }

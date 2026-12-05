@@ -11,7 +11,7 @@ struct DevicesPill: View {
                 light(summary.trainer, "bicycle")
                 light(summary.power, "bolt.fill")
                 light(summary.heartRate, "heart.fill")
-                Text("Devices").ftpText(.subheadline, weight: .semibold)
+                Text(summary.reconnectingText ?? "Devices").ftpText(.subheadline, weight: .semibold)
             }
             .padding(.horizontal, Space.m).frame(minHeight: 44).contentShape(Rectangle())
         }

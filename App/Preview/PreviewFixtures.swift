@@ -23,7 +23,7 @@ import FTPunkStorage
                                    preset: RampPreset = .standard) throws -> RampEngine {
         let configuration = try SessionConfiguration(preset: preset, priorFTP: rider.currentFTP, weightKG: rider.weightKG,
                                                      warmupSeconds: 10, cooldownSeconds: 10, riderID: rider.id, riderName: rider.name)
-        var engine = RampEngine(configuration: configuration, isDemo: demo, date: Date().addingTimeInterval(-daysAgo * 86400))
+        var engine = RampEngine(configuration: configuration, isDemo: demo, date: Date().addingTimeInterval(-daysAgo * 86400 - 60)) // the recording starts at the first crank turn, a moment after this
         var stream = MockRideStream()
         for index in 1...3600 where engine.phase.isActive {
             let time = Double(index) / 2

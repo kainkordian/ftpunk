@@ -233,7 +233,7 @@ struct SettingsView: View {
                 ForEach([DeviceRole.trainer, .pedals, .heartRate]) { role in
                     DeviceStatusRow(role: role, connectedName: model.bluetooth.names[role],
                                     detail: role == .trainer ? (model.bluetooth.trainerReady ? "ERG ready" : model.bluetooth.status) : nil,
-                                    problem: model.bluetooth.problems[role]) { showDevices = true }
+                                    problem: model.bluetooth.problems[role], reconnectingName: model.bluetooth.links.reconnectingName(role)) { showDevices = true }
                         .disabled(model.isBusy)
                 }
             }

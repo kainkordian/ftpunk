@@ -14,7 +14,9 @@ private func shortPlan() throws -> TrainingPlan {
     var e = RideEngine(configuration: try trainingConfig(), training: try shortPlan())
     e.tick(at: 10); #expect(e.phase == .waiting)
     for t in 10...16 {
-        e.receive(RideSample(time: Double(t), power: 100, cadence: 90)); e.tick(at: Double(t))
+        // The recording starts at the first crank turn (t = 10); later times are measured from there.
+        let now = Double(t) - e.timeOffset
+        e.receive(RideSample(time: now, power: 100, cadence: 90)); e.tick(at: now)
         if t < 13 { #expect(e.targetPower == 100) }
         else if t < 15 { #expect(e.targetPower == 150) }
         else if t == 15 { #expect(e.targetPower == 50) }
@@ -34,11 +36,14 @@ private func shortPlan() throws -> TrainingPlan {
     #expect(e.targetPower == nil); #expect(e.session.result == nil)
     #expect(e.session.events.contains { $0.message == "ERG target changed to 120 W" })
 }
-@Test func workoutLossAndClockJumpsInterruptWithoutAdvancingIntoAnotherTarget() throws {
-    for late in [2.01, 10.0] {
+@Test func workoutLossAndClockJumpsPauseWithoutAdvancingIntoAnotherTarget() throws {
+    // A workout waits for the rider instead of ending (plan 14); the FTP test still ends (RideInterruptionTests).
+    for (late, reason) in [(2.01, PauseReason.staleData), (10.0, .schedulingGap)] {
         var e = RideEngine(configuration: try trainingConfig(), training: try shortPlan())
         e.receive(RideSample(time: 0, power: 100, cadence: 90)); e.tick(at: 0); e.tick(at: late)
-        #expect(e.phase == .interrupted); #expect(e.targetPower == nil)
+        #expect(e.phase == .paused); #expect(e.pauseReason == reason); #expect(e.targetPower == nil)
+        #expect(e.session.outcome == nil && e.session.endedAtOffset == nil)
+        #expect(e.trainingElapsed <= 2.01) // the training clock stopped where the data stopped, not at the late tick
     }
 }
 @Test func starterWorkoutsResolveFTPOnceAndValidateInvalidPlans() throws {

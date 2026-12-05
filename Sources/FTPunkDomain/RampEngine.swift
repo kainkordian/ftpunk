@@ -46,6 +46,16 @@ public struct RideEngine: Sendable {
     public private(set) var lowCadenceSince: Double?
     private var lastTick: Double = 0
     private var lastLiveAnalysisAt = -Double.infinity
+    /// Why the ride is paused, while it is.
+    public private(set) var pauseReason: PauseReason?
+    /// False until the first crank turn. Until then nothing is recorded: readings are only kept in `waitingSamples`
+    /// so the waiting screen can show them.
+    public private(set) var hasStarted = false
+    /// The latest readings from before the first crank turn. They are never saved.
+    public private(set) var waitingSamples: [RideSample] = []
+    /// How much waiting was cut off the front of the recording, so time 0 is the first crank turn.
+    public private(set) var timeOffset = 0.0
+    private var pendingRebase: Double?
 
     public init(configuration: SessionConfiguration, isDemo: Bool = false, date: Date = Date(), devices: [DeviceSnapshot] = [], training: TrainingPlan? = nil) {
         session = TestSession(startedAt: date, configuration: configuration, isDemo: isDemo, devices: devices)
@@ -66,18 +76,46 @@ public struct RideEngine: Sendable {
            lastCadence.map({ sample.time > $0.time }) ?? true {
             lastCadence = (sample.time, cadence)
         }
-        session.samples.append(sample)
+        if hasStarted { session.samples.append(sample) } else {
+            waitingSamples.append(sample)
+            if waitingSamples.count > 600 { waitingSamples.removeFirst(waitingSamples.count - 300) }
+        }
     }
+
+    /// The session with what the rider should see right now: before the first crank turn that is the unsaved waiting readings.
+    public var liveSession: TestSession {
+        guard !hasStarted else { return session }
+        var live = session; live.samples = waitingSamples; return live
+    }
+
+    /// When the first crank turn moved time 0 forward, the number of seconds the owner's clock has to move with it
+    /// (it now measures from the first turn). Returns it once.
+    public mutating func takeRebase() -> Double? {
+        defer { pendingRebase = nil }
+        return pendingRebase
+    }
+
+    /// Ending before the first crank turn leaves nothing worth saving.
+    public var recordedNothing: Bool { !hasStarted }
 
     public mutating func tick(at time: Double) {
         guard phase.isActive, time.isFinite, time >= lastTick else { return }
-        defer { lastTick = time }
+        var now = time
+        defer { lastTick = now }
         if phase == .paused { return }
         if time - lastTick > 3, phase != .waiting {
+            // A workout or free ride waits for the rider (the training clock stops where the gap began);
+            // the FTP test ends as before.
+            if session.training != nil {
+                enterPause(at: lastTick, reason: .schedulingGap, detail: "Workout scheduling was interrupted."); return
+            }
             interrupt(at: time, reason: "Workout scheduling was interrupted."); return
         }
         let fresh = lastPower.map({ time >= $0.time && time - $0.time <= 2 }) ?? false
         if phase != .waiting && !fresh {
+            if session.training != nil {
+                enterPause(at: time, reason: .staleData, detail: "Power from the selected source is no longer fresh."); return
+            }
             interrupt(at: time, reason: "Power from the selected source is no longer fresh."); return
         }
         switch phase {
@@ -86,6 +124,10 @@ public struct RideEngine: Sendable {
                 ? (lastPower?.watts ?? 0) > 0
                 : lastCadence.map { time - $0.time <= 2 && $0.rpm >= 20 } ?? false
             if fresh && moving {
+                // Recording starts here: time 0 is this first crank turn.
+                beginRecording(at: time)
+                let time = 0.0
+                now = time
                 if let plan = session.training {
                     trainingStartedAt = time
                     transition(to: .riding, at: time); targetPower = plan.kind == .freeRide ? (resistanceLevel == nil ? freeRideTarget : nil) : plan.target(at: 0, intensity: intensity)
@@ -152,19 +194,26 @@ public struct RideEngine: Sendable {
         return session.configuration.resolvedCadenceSource == .unavailable ||
             lastCadence.map { time >= $0.time && time - $0.time <= 2 && $0.rpm >= 20 } == true
     }
-    @discardableResult public mutating func pause(at time: Double) -> Bool {
+    @discardableResult public mutating func pause(at time: Double, reason: PauseReason = .manual, detail: String? = nil) -> Bool {
         guard session.training != nil, phase == .waiting || phase == .riding,
               time.isFinite, time >= lastTick else { return false }
+        let offsetBefore = timeOffset
         tick(at: time)
+        // The tick can have moved time 0 to the first crank turn; the caller's time moves with it.
+        let time = time - (timeOffset - offsetBefore)
         guard phase == .waiting || phase == .riding else { return false }
-        phaseBeforePause = phase; pausedAt = time; phase = .paused; targetPower = nil
-        recordEvent(at: time, message: "Training paused; trainer release requested")
+        enterPause(at: time, reason: reason, detail: detail)
         return true
+    }
+    private mutating func enterPause(at time: Double, reason: PauseReason, detail: String?) {
+        phaseBeforePause = phase; pausedAt = time; phase = .paused; targetPower = nil; pauseReason = reason
+        recordEvent(at: time, message: "Training paused; trainer release requested")
+        if let text = reason.eventText(detail: detail) { recordEvent(at: time, message: text) }
     }
     @discardableResult public mutating func resume(at time: Double) -> Bool {
         guard canResume(at: time), let pausedAt, let previous = phaseBeforePause else { return false }
         if trainingStartedAt != nil { pausedSeconds += time - pausedAt; phaseStartedAt += time - pausedAt }
-        self.pausedAt = nil; phaseBeforePause = nil; phase = previous; lastTick = time
+        self.pausedAt = nil; phaseBeforePause = nil; pauseReason = nil; phase = previous; lastTick = time
         targetPower = previous == .riding ? resumeTarget : nil
         recordEvent(at: time, message: "Training resumed")
         return true
@@ -272,6 +321,26 @@ public struct RideEngine: Sendable {
             liveBestMinutePower = max(liveBestMinutePower ?? 0, result.bestMinutePower)
         }
         lastLiveAnalysisAt = time
+    }
+
+    /// Drops what was read while waiting and moves time 0 to `time`, the first crank turn: `startedAt` moves forward by
+    /// the waiting, readings and events are relative to the turn, and one event at 0 says how long the rider waited.
+    private mutating func beginRecording(at time: Double) {
+        hasStarted = true
+        var kept = waitingSamples.filter { $0.time >= time }
+        waitingSamples = []
+        if time > 0 {
+            kept = kept.map { var sample = $0; sample.time -= time; return sample }
+            session.events = session.events.filter { $0.time >= time }.map { SessionEvent(time: $0.time - time, message: $0.message) }
+            session.startedAt = session.startedAt.addingTimeInterval(time)
+            lastPower = lastPower.map { PowerSample(time: $0.time - time, watts: $0.watts) }
+            lastTrainerPower = lastTrainerPower.map { PowerSample(time: $0.time - time, watts: $0.watts) }
+            lastCadence = lastCadence.map { ($0.time - time, $0.rpm) }
+            timeOffset += time
+            pendingRebase = (pendingRebase ?? 0) + time
+            session.events.insert(SessionEvent(time: 0, message: RideStartEvent.text(waited: time)), at: 0)
+        }
+        session.samples = kept
     }
 
     private mutating func transition(to phase: WorkoutPhase, at time: Double) {

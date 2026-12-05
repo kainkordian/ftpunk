@@ -227,7 +227,9 @@ public enum TargetSeries {
 /// A pause the rider made by hand is never resumed automatically.
 public struct AutoPause: Sendable {
     public enum Action: Equatable, Sendable { case pause, resume }
-    public static let stopSeconds = 3.0
+    /// Two seconds of either zero power or zero cadence. Pedals report zero about a second after the last stroke,
+    /// so this pauses about three seconds after the rider stops.
+    public static let stopSeconds = 2.0
     public static let startSeconds = 2.0
     private var stoppedSince: Double?
     private var pedallingSince: Double?
@@ -237,19 +239,25 @@ public struct AutoPause: Sendable {
     /// - Parameters:
     ///   - phase: the ride's current phase; only `.riding` can pause, only an automatic `.paused` can resume.
     ///   - power: the selected source's latest reading, or nil when it is not fresh.
+    ///   - cadence: the selected cadence source's latest reading, or nil when it is not fresh or there is none.
     ///   - canResume: the engine's own check that fresh power and cadence are arriving.
-    public mutating func update(time: Double, phase: WorkoutPhase, power: Double?, canResume: Bool) -> Action? {
+    ///   - pausedByInterruption: the pause is one the ride made for the rider (a lost device, no data, the Mac asleep) and
+    ///     not their own: it resumes like an automatic pause once pedalling is fresh again.
+    public mutating func update(time: Double, phase: WorkoutPhase, power: Double?, cadence: Double? = nil, canResume: Bool,
+                                pausedByInterruption: Bool = false) -> Action? {
         switch phase {
         case .riding:
             pedallingSince = nil
-            guard let power, power < 1 else { stoppedSince = nil; automatic = false; return nil }
+            // A missing reading never counts as a stop; either reading at zero does.
+            let stopped = (power.map { $0 < 1 } ?? false) || (cadence.map { $0 <= 0 } ?? false)
+            guard stopped else { stoppedSince = nil; automatic = false; return nil }
             let since = stoppedSince ?? time
             stoppedSince = since
             if time - since >= Self.stopSeconds { automatic = true; return .pause }
             return nil
         case .paused:
             stoppedSince = nil
-            guard automatic, canResume else { pedallingSince = nil; return nil }
+            guard automatic || pausedByInterruption, canResume else { pedallingSince = nil; return nil }
             let since = pedallingSince ?? time
             pedallingSince = since
             if time - since >= Self.startSeconds { automatic = false; pedallingSince = nil; return .resume }

@@ -54,11 +54,13 @@ private func pausePlan() throws -> TrainingPlan {
     e.receive(RideSample(time: 20, power: 100, cadence: 90)); let transition12 = e.resume(at: 20); #expect(transition12)
     #expect(e.phase == .waiting); #expect(e.trainingElapsed == 0)
     e.tick(at: 20)
-    for t in 21...22 { e.receive(RideSample(time: Double(t), power: 100, cadence: 90)); e.tick(at: Double(t)) }
-    let transition13 = e.pause(at: 22); #expect(transition13); e.receive(RideSample(time: 24, power: 100, cadence: 90)); let transition14 = e.resume(at: 24); #expect(transition14)
-    let transition15 = e.pause(at: 24.5); #expect(transition15); e.receive(RideSample(time: 30, power: 100, cadence: 90)); let transition16 = e.resume(at: 30); #expect(transition16)
+    // The first crank turn (t = 20) is time 0 of the recording; the times below are measured from there.
+    let o = e.timeOffset; #expect(o == 20)
+    for t in 21...22 { e.receive(RideSample(time: Double(t) - o, power: 100, cadence: 90)); e.tick(at: Double(t) - o) }
+    let transition13 = e.pause(at: 22 - o); #expect(transition13); e.receive(RideSample(time: 24 - o, power: 100, cadence: 90)); let transition14 = e.resume(at: 24 - o); #expect(transition14)
+    let transition15 = e.pause(at: 24.5 - o); #expect(transition15); e.receive(RideSample(time: 30 - o, power: 100, cadence: 90)); let transition16 = e.resume(at: 30 - o); #expect(transition16)
     #expect(e.trainingElapsed == 2.5); #expect(e.currentStep?.remaining == 0.5)
-    e.receive(RideSample(time: 30.5, power: 100, cadence: 90)); e.tick(at: 30.5)
+    e.receive(RideSample(time: 30.5 - o, power: 100, cadence: 90)); e.tick(at: 30.5 - o)
     #expect(e.targetPower == 150)
 }
 @Test @MainActor func nativePauseWorkflowAndCrashRecoveryDoNotAutoResume() async throws {

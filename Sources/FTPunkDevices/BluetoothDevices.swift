@@ -74,6 +74,8 @@ public enum BluetoothError: Error, LocalizedError {
     public private(set) var trainerConnections = 0
     /// Why a role is not connected, kept after the picker closes. Cleared when that role connects or is disconnected on purpose.
     public private(set) var problems: [DeviceRole: String] = [:]
+    /// Per role: connected, reconnecting (the device dropped and is being searched for again) or disconnected.
+    public private(set) var links = DeviceLinks()
     public private(set) var resistanceRange: SupportedResistanceRange?
     public var supportsResistance: Bool { features?.supportsResistance == true && resistanceRange != nil }
     public private(set) var powerRange: SupportedPowerRange?
@@ -98,6 +100,10 @@ public enum BluetoothError: Error, LocalizedError {
     @ObservationIgnored public var onExternalMeterReady: ((String) -> Void)?
     @ObservationIgnored public var onReading: ((DeviceReading) -> Void)?
     @ObservationIgnored public var onDeviceFailure: ((DeviceRole, String) -> Void)?
+    /// A connected trainer or power meter dropped without the rider asking; it is being reconnected. (role, name, reason)
+    @ObservationIgnored public var onDeviceLost: ((DeviceRole, String, String) -> Void)?
+    /// A dropped device is back. (role, name, seconds it was away)
+    @ObservationIgnored public var onDeviceRestored: ((DeviceRole, String, Double) -> Void)?
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var discovered: [UUID: CBPeripheral] = [:]
     @ObservationIgnored private var selected: [DeviceRole: CBPeripheral] = [:]
@@ -129,6 +135,7 @@ public enum BluetoothError: Error, LocalizedError {
         if let old = selected[role] {
             selected.removeValue(forKey: role); central?.cancelPeripheralConnection(old)
         }
+        links.riderDisconnected(role)
         if role == .trainer { clearTrainer() }
         if role == .pedals { clearPedals() }
         selected[role] = peripheral; peripheral.delegate = self
@@ -137,7 +144,7 @@ public enum BluetoothError: Error, LocalizedError {
         // CoreBluetooth never gives up on a pending connection by itself.
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(ConnectionAdvice.timeoutSeconds))
-            guard let self, self.selected[role] === peripheral, self.names[role] == nil else { return }
+            guard let self, self.selected[role] === peripheral, self.names[role] == nil, self.links.state(role) == .disconnected else { return }
             self.selected.removeValue(forKey: role); self.central?.cancelPeripheralConnection(peripheral)
             self.failure(BluetoothError.connectTimedOut, role: role)
         }
@@ -145,6 +152,7 @@ public enum BluetoothError: Error, LocalizedError {
 
     public func disconnect(_ role: DeviceRole) {
         guard let peripheral = selected.removeValue(forKey: role) else { return }
+        links.riderDisconnected(role)
         names.removeValue(forKey: role); problems.removeValue(forKey: role)
         if role == .trainer { clearTrainer() }
         if role == .pedals { clearPedals() }
@@ -239,6 +247,26 @@ public enum BluetoothError: Error, LocalizedError {
             }
         }
     }
+    private func retryConnection(of peripheral: CBPeripheral, role: DeviceRole) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.selected[role] === peripheral, self.links.state(role) == .reconnecting,
+                  self.central?.state == .poweredOn else { return }
+            self.central?.connect(peripheral)
+        }
+    }
+    /// Bluetooth is back: connect again to every device that was waiting for it.
+    private func reconnectWaitingDevices() {
+        guard let central, central.state == .poweredOn else { return }
+        for role in links.reconnectingRoles {
+            guard let old = selected[role] else { continue }
+            // Peripheral objects from before Bluetooth went off may be stale: ask the system for a fresh one.
+            let peripheral = central.retrievePeripherals(withIdentifiers: [old.identifier]).first ?? old
+            selected[role] = peripheral; peripheral.delegate = self
+            status = "Reconnecting \(links.reconnectingName(role) ?? role.title)…"
+            central.connect(peripheral)
+        }
+    }
     private func failure(_ error: any Error, role: DeviceRole) {
         status = error.localizedDescription
         problems[role] = ConnectionAdvice.message(role: role, reason: status, connecting: names[role] == nil)
@@ -250,13 +278,19 @@ public enum BluetoothError: Error, LocalizedError {
 
 extension BluetoothDevices: @preconcurrency CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if central.state == .poweredOn { scan() }
-        else {
+        if central.state == .poweredOn {
+            scan()
+            reconnectWaitingDevices()
+        } else {
+            let known = names
             names = [:]; clearTrainer(); clearPedals(); scanning = false
             status = CBCentralManager.authorization == .denied || CBCentralManager.authorization == .restricted
                 ? "Bluetooth access is denied. Allow FTPunk in System Settings → Privacy & Security → Bluetooth."
                 : "Bluetooth is unavailable. Check that Bluetooth is turned on."
-            onDeviceFailure?(.trainer, status)
+            // A connected trainer or power meter keeps waiting and connects again when Bluetooth returns.
+            let lost = links.bluetoothUnavailable(at: ProcessInfo.processInfo.systemUptime, names: known)
+            if lost.isEmpty { onDeviceFailure?(.trainer, status) }
+            for role in lost { onDeviceLost?(role, known[role] ?? role.title, status) }
         }
     }
     public func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
@@ -272,22 +306,36 @@ extension BluetoothDevices: @preconcurrency CBCentralManagerDelegate {
     }
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard let role = role(of: peripheral) else { central.cancelPeripheralConnection(peripheral); return }
-        names[role] = peripheral.name ?? role.title; problems.removeValue(forKey: role)
+        let name = peripheral.name ?? role.title
+        names[role] = name; problems.removeValue(forKey: role)
+        let away = links.connected(role, name: name, at: ProcessInfo.processInfo.systemUptime)
         if role == .trainer { trainerConnections += 1 }
         // A trainer may also expose the Cycling Power service; it is only read for pedal balance, and it is fine when it is missing.
         peripheral.discoverServices(role == .trainer ? [role.service, BluetoothDevices.powerService] : [role.service])
         status = "Discovering \(role.title.lowercased()) services…"
+        if let away { onDeviceRestored?(role, name, away) }
     }
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
         guard let role = role(of: peripheral) else { return }
+        if links.attemptFailed(role) == .reconnect { retryConnection(of: peripheral, role: role); return }
         failure(error ?? BluetoothError.disconnected, role: role)
     }
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
         guard let role = role(of: peripheral) else { return }
+        let name = names[role], wasWaiting = links.state(role) == .reconnecting
         names.removeValue(forKey: role)
         if role == .trainer { clearTrainer() }
         if role == .pedals { clearPedals() }
-        failure(error ?? BluetoothError.disconnected, role: role)
+        let reason = (error ?? BluetoothError.disconnected).localizedDescription
+        switch links.dropped(role, name: name, at: ProcessInfo.processInfo.systemUptime) {
+        case .reconnect:
+            // CoreBluetooth never times out a connect request: it completes when the device wakes up or comes back in range.
+            status = "Reconnecting \(links.reconnectingName(role) ?? role.title)…"
+            if !wasWaiting { onDeviceLost?(role, name ?? role.title, reason) }
+            central.connect(peripheral)
+        case .failure:
+            failure(error ?? BluetoothError.disconnected, role: role)
+        }
     }
 }
 
