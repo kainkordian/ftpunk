@@ -114,6 +114,8 @@ struct UpcomingSection: View {
                             if upcoming.isEmpty { Text("Nothing else planned.").ftpText(.subheadline).foregroundStyle(Theme.secondary) }
                             ForEach(upcoming) { row($0, past: false) }
                         }
+                        // Room for the scroll indicator, so it never sits on top of the durations.
+                        .padding(.trailing, 14)
                     }.frame(height: min(220, Double(recent.count + upcoming.count) * 48 + (recent.isEmpty ? 40 : 72)))
                         .onChange(of: recent.map(\.id), initial: true) { _, _ in proxy.scrollTo("calendar-future", anchor: .top) }
                 }
@@ -131,7 +133,7 @@ struct UpcomingSection: View {
                 }
                 Text(dateText(workout.scheduledDate)).frame(width: 84, alignment: .leading).foregroundStyle(Theme.secondary)
                 Text(workout.plan.name).frame(maxWidth: .infinity, alignment: .leading).lineLimit(2)
-                Text(DurationFormat.workout(workout.plan.duration)).foregroundStyle(Theme.secondary)
+                Text(DurationFormat.workout(workout.plan.duration)).foregroundStyle(Theme.secondary).lineLimit(1).fixedSize()
             }.ftpText(.callout).foregroundStyle(past ? Theme.secondary : Theme.text)
                 .frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(HoverButtonStyle())

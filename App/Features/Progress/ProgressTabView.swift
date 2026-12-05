@@ -91,7 +91,7 @@ struct ProgressTabView: View {
             } else {
                 TrendChart(groups: RiderHistory.groups(sessions: sessions, profiles: model.riders), metric: metric, includeDebug: includeDebug,
                            riderOrder: model.riders.map(\.id), profiles: profiles)
-                Text("Filled circles are ramp tests, diamonds are debug tests, and hollow markers are manual or synced FTP settings. Colour identifies the rider. Compare matching protocols and power sources.")
+                Text("Colour identifies the rider. Compare tests with the same protocol and power source.")
                     .ftpText(.caption).foregroundStyle(Theme.secondary)
             }
         } header: { Text("FTP trend · \(scopeTitle)") }

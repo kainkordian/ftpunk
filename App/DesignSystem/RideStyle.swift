@@ -110,7 +110,8 @@ struct DashStepper: View {
         HStack(spacing: 6 * scale) {
             Button(minus, action: lower).disabled(lowerDisabled).accessibilityIdentifier(minusID)
                 .accessibilityLabel(minusID.hasPrefix("intensity") ? "Lower intensity by 1 percent" : minusID.hasPrefix("erg") ? "Lower target by 5 watts" : "Lower resistance")
-            if let value { Text(value).font(.ftp(30 * scale, weight: .bold)).frame(minWidth: 100 * scale) }
+            // The value gives way first, so the −/+ buttons keep their full tap targets in a narrow tile.
+            if let value { Text(value).font(.ftp(30 * scale, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6).frame(minWidth: 64 * scale, idealWidth: 100 * scale) }
             Button(plus, action: raise).disabled(upperDisabled).accessibilityIdentifier(plusID)
                 .accessibilityLabel(plusID.hasPrefix("intensity") ? "Raise intensity by 1 percent" : plusID.hasPrefix("erg") ? "Raise target by 5 watts" : "Raise resistance")
         }
@@ -123,8 +124,8 @@ struct DashButtonStyle: ButtonStyle {
     var size = 17.0
     var height = 44.0
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.ftp(size * scale, weight: .bold)).foregroundStyle(RideStyle.text)
-            .padding(.horizontal, 16 * scale).frame(minHeight: height * scale)
+        configuration.label.font(.ftp(size * scale, weight: .bold)).foregroundStyle(RideStyle.text).lineLimit(1).fixedSize()
+            .padding(.horizontal, 16 * scale).frame(minWidth: height * scale, minHeight: height * scale)
             .hoverSurface(RideStyle.raised.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
             .modifier(HoverHighlight(pressed: configuration.isPressed, radius: 100))
     }
@@ -175,10 +176,15 @@ struct RideChoiceRow<Value: Hashable>: View {
     }
 }
 struct RideSwitchStyle: ToggleStyle {
+    /// False where the row already shows the title on the left: a custom style draws its own label and ignores
+    /// `.labelsHidden()`, so the title would appear a second time next to the switch.
+    var showsLabel = true
     func makeBody(configuration: Configuration) -> some View {
         HStack {
-            configuration.label
-            Spacer()
+            if showsLabel {
+                configuration.label
+                Spacer()
+            }
             Button { configuration.isOn.toggle() } label: {
                 Capsule().fill(configuration.isOn ? Theme.accent : Theme.raised)
                     .frame(width: 52, height: 30)

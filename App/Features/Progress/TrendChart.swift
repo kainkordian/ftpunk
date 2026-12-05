@@ -35,7 +35,9 @@ struct TrendChart: View {
                             .accessibilityValue("\(point.value.formatted(.number.precision(.fractionLength(metric == .watts ? 0 : 2)))) \(metric.rawValue)")
                     }
                 }
-            }.chartLegend(.hidden).chartXAxis { axis }.chartYAxis { axis }.frame(height: 210)
+            }.chartLegend(.hidden).chartXAxis { axis }.chartYAxis { axis }
+                // Fit the axis to the readings: from zero, a 245 → 209 W change looks like a flat line.
+                .chartYScale(domain: .automatic(includesZero: false)).frame(height: 210)
             HStack(spacing: 18) {
                 ForEach(allProfiles.filter { !points($0).isEmpty }) { profile in
                     Label(profile.name, systemImage: "circle.fill").foregroundStyle(color(profile))

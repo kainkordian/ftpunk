@@ -158,11 +158,11 @@ struct SettingsView: View {
                 }
                 Divider().overlay(Theme.raised)
                 SettingRow(title: "Sound before each step", detail: "Three short beeps in the last 3 s of a workout step.", grouped: true) {
-                    Toggle("Sound before each step", isOn: $rideStepSound).labelsHidden().toggleStyle(RideSwitchStyle())
+                    Toggle("Sound before each step", isOn: $rideStepSound).labelsHidden().toggleStyle(RideSwitchStyle(showsLabel: false))
                 }
                 Divider().overlay(Theme.raised)
                 SettingRow(title: "Pause when I stop pedalling", detail: "Workouts and free rides. Never during the FTP test.", grouped: true) {
-                    Toggle("Pause when I stop pedalling", isOn: $model.autoPauseEnabled).labelsHidden().toggleStyle(RideSwitchStyle()).accessibilityIdentifier("auto-pause-toggle")
+                    Toggle("Pause when I stop pedalling", isOn: $model.autoPauseEnabled).labelsHidden().toggleStyle(RideSwitchStyle(showsLabel: false)).accessibilityIdentifier("auto-pause-toggle")
                 }
             }
             Text("APPEARANCE").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary).padding(.leading, 22).padding(.top, 10)
