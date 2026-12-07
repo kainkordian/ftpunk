@@ -24,37 +24,61 @@ struct WorkoutProfileChart: View {
     var stepHeartRates: [Double?] = []
     var dashboard = false
 
-    private var axisWidth: CGFloat { showsAxis && showsValues && (plan.ftpWatts.map { $0 > 0 } ?? false) ? 36 : 0 }
+    private var axisWidth: CGFloat {
+        let hasFTP: Bool = plan.ftpWatts.map { $0 > 0 } ?? false
+        return showsAxis && showsValues && hasFTP ? 36 : 0
+    }
 
     var body: some View {
-        let bars = WorkoutProfile.bars(for: plan, intensity: intensity)
-        let total = max(1, plan.duration)
-        let hasFTP = plan.ftpWatts.map { $0 > 0 } ?? false
-        let segments = WorkoutProfile.segments(for: plan, intensity: intensity)
-        let peak = WorkoutProfile.peakWatts(for: plan, intensity: intensity)
-        let left = axisWidth
-        let selected = selectedStep?.wrappedValue
-        Canvas { context, size in
+        let bars: [ProfileBar] = WorkoutProfile.bars(for: plan, intensity: intensity)
+        let segments: [ProfileSegment] = WorkoutProfile.segments(for: plan, intensity: intensity)
+        let total: Double = max(1, plan.duration)
+        let hasFTP: Bool = plan.ftpWatts.map { $0 > 0 } ?? false
+        let left: CGFloat = axisWidth
+        let shape = RoundedRectangle(cornerRadius: 8)
+        let chartHeight: CGFloat = height + (stepHeartRates.isEmpty ? 0 : 22)
+        let backdrop: Color = dashboard ? Color.clear : Theme.secondary.opacity(0.08)
+        return profileCanvas(bars: bars, segments: segments, total: total, hasFTP: hasFTP, left: left)
+            .safeAreaInset(edge: .bottom, spacing: 2) { stepHeartRateRow(segments: segments, total: total) }
+            .frame(height: chartHeight).clipShape(shape)
+            .background(backdrop, in: shape)
+            .overlay { interactionLayer(left: left, bars: bars) }
+            .modifier(accessibility(hasFTP: hasFTP))
+    }
+
+    // `body` is built from small typed pieces: as one expression the CI compiler (Xcode 16) gave up type-checking it.
+    private func profileCanvas(bars: [ProfileBar], segments: [ProfileSegment], total: Double, hasFTP: Bool, left: CGFloat) -> some View {
+        let selected: Int? = selectedStep?.wrappedValue
+        return Canvas { (context: inout GraphicsContext, size: CGSize) in
             draw(in: &context, size: size, bars: bars, segments: segments, total: total, hasFTP: hasFTP, left: left, selected: selected)
         }
-        .safeAreaInset(edge: .bottom, spacing: 2) {
-            if !stepHeartRates.isEmpty {
-                GeometryReader { geo in
-                    ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
-                        if index < stepHeartRates.count, let average = stepHeartRates[index] {
-                            Text("♥ \(Int(average.rounded()))").font(.ftp(19, weight: .bold)).foregroundStyle(Theme.heart)
-                                .frame(width: geo.size.width * (segment.end - segment.start) / total)
-                                .position(x: geo.size.width * (segment.start + segment.end) / 2 / total, y: 10)
-                        }
-                    }
-                }.frame(height: 20)
-            }
+    }
+
+    @ViewBuilder private func stepHeartRateRow(segments: [ProfileSegment], total: Double) -> some View {
+        if !stepHeartRates.isEmpty {
+            GeometryReader { (geo: GeometryProxy) in
+                let width: CGFloat = geo.size.width
+                ForEach(Array(segments.enumerated()), id: \.offset) { (index: Int, segment: ProfileSegment) in
+                    stepHeartRateLabel(index: index, segment: segment, total: total, width: width)
+                }
+            }.frame(height: 20)
         }
-        .frame(height: height + (stepHeartRates.isEmpty ? 0 : 22)).clipShape(RoundedRectangle(cornerRadius: 8))
-        .background(dashboard ? Color.clear : Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { interactionLayer(left: left, bars: bars) }
-        .modifier(ChartAccessibility(interactive: selectedStep != nil, label: accessibilityValue(peak: peak, hasFTP: hasFTP),
-                                     steps: selectedStep == nil ? [] : WorkoutPreview.steps(for: plan, intensity: intensity, showValues: showsValues)))
+    }
+
+    @ViewBuilder private func stepHeartRateLabel(index: Int, segment: ProfileSegment, total: Double, width: CGFloat) -> some View {
+        if index < stepHeartRates.count, let average = stepHeartRates[index] {
+            let labelWidth: CGFloat = width * CGFloat((segment.end - segment.start) / total)
+            let centre: CGFloat = width * CGFloat((segment.start + segment.end) / 2 / total)
+            Text("♥ \(Int(average.rounded()))").font(.ftp(19, weight: .bold)).foregroundStyle(Theme.heart)
+                .frame(width: labelWidth)
+                .position(x: centre, y: 10)
+        }
+    }
+
+    private func accessibility(hasFTP: Bool) -> ChartAccessibility {
+        let peak: Double = WorkoutProfile.peakWatts(for: plan, intensity: intensity)
+        let steps: [WorkoutStepSummary] = selectedStep == nil ? [] : WorkoutPreview.steps(for: plan, intensity: intensity, showValues: showsValues)
+        return ChartAccessibility(interactive: selectedStep != nil, label: accessibilityValue(peak: peak, hasFTP: hasFTP), steps: steps)
     }
 
     // The Canvas drawing lives in typed helpers: one long closure made the Swift type checker time out on CI.
