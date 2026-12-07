@@ -100,12 +100,13 @@ export function phaseTimeline({ phase, warmup, cooldown, nominalRamp = 600, elap
 }
 
 /** Device status lights for the Home pill: 'ready' | 'attention' | 'off'. */
-export function deviceSummary({ mock, trainerConnected, trainerReady, powerSource, externalMeterConnected, heartRateConnected }) {
+export function deviceSummary({ mock, trainerConnected, trainerReady, powerSource, externalMeterConnected, heartRateConnected, reconnecting = [] }) {
   if (mock) return { trainer: 'ready', power: 'ready', heartRate: 'ready', description: 'Mock sensors: trainer, power and heart rate simulated' };
   const trainer = trainerConnected ? (trainerReady ? 'ready' : 'attention') : 'off';
   const power = powerSource === 'trainer' ? trainer : (externalMeterConnected ? 'ready' : 'attention');
   const heartRate = heartRateConnected ? 'ready' : 'off', word = l => l === 'ready' ? 'ready' : l === 'attention' ? 'needs attention' : 'not connected';
-  return { trainer, power, heartRate, description: `Trainer ${word(trainer)}. Power from ${powerSource === 'trainer' ? 'trainer' : 'external meter'} ${word(power)}. Heart rate ${word(heartRate)}.` };
+  const away = reconnecting.length ? `Reconnecting ${reconnecting.join(', ')}… ` : '';
+  return { trainer, power, heartRate, description: `${away}Trainer ${word(trainer)}. Power from ${powerSource === 'trainer' ? 'trainer' : 'external meter'} ${word(power)}. Heart rate ${word(heartRate)}.` };
 }
 
 /** Initials for the rider chip: up to two words. */

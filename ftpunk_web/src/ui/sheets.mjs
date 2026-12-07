@@ -48,8 +48,8 @@ export function openDevicesSheet(model) {
     if (model.demoMode) return `<div class="stack"><p>${pill('Mock sensor stream · never uploads', 'warning', '▶')}</p><p class="footnote">Mock sensors simulate a trainer, power, cadence and heart rate. No Bluetooth commands are sent. Turn them off in Settings → Debug.</p></div>`;
     const t = model.now(), rows = Object.keys(DEVICE_LABELS).map(role => {
       const device = d.devices[role], reading = d.measurements.fresh(role, role === 'heartRate' ? 'heartRate' : 'power', t, role === 'heartRate' ? 5 : 2);
-      const status = device ? device.name + (device.ready ? (reading != null ? ` · ${Math.round(reading)} ${role === 'heartRate' ? 'bpm' : 'W'}` : ' · waiting for readings') : ' · connecting…') : SUBTITLE[role];
-      return `<div class="device-row"><span class="initials ${device?.ready ? 'on' : ''}" aria-hidden="true">${SYMBOL[role]}</span><span class="grow"><strong>${esc(DEVICE_LABELS[role])}</strong> ${pill(BADGE[role], role === 'trainer' && !device ? 'warning' : 'neutral')}<br><span class="muted">${esc(status)}</span>${device?.notice ? `<br><span class="footnote warn">${esc(device.notice)}</span>` : ''}</span>${button(device ? 'Disconnect' : 'Connect', { kind: 'secondary', small: true, extra: { 'data-dialog': `${device ? 'disconnect' : 'connect'}:${role}` }, disabled: model.busy })}</div>`;
+      const status = device?.reconnecting ? `Reconnecting ${device.name}…` : device ? device.name + (device.ready ? (reading != null ? ` · ${Math.round(reading)} ${role === 'heartRate' ? 'bpm' : 'W'}` : ' · waiting for readings') : ' · connecting…') : SUBTITLE[role];
+      return `<div class="device-row"><span class="initials ${device?.ready ? 'on' : ''}" aria-hidden="true">${SYMBOL[role]}</span><span class="grow"><strong>${esc(DEVICE_LABELS[role])}</strong> ${pill(BADGE[role], role === 'trainer' && !device ? 'warning' : 'neutral')}<br><span class="muted">${esc(status)}</span>${device?.notice ? `<br><span class="footnote warn">${esc(device.notice)}</span>` : ''}</span>${button(device?.reconnecting ? 'Stop reconnecting' : device ? 'Disconnect' : 'Connect', { kind: 'secondary', small: true, extra: { 'data-dialog': `${device ? 'disconnect' : 'connect'}:${role}` }, disabled: model.busy && !device?.reconnecting })}</div>`;
     }).join('');
     const meter = !!d.devices.externalPowerMeter;
     const power = meter ? selectField('Power source', 'sheet-power-mode', POWER_MODES, model.powerMode, { disabled: model.busy }) : '<p>Power: measured by the trainer</p>';
@@ -63,7 +63,11 @@ export function openDevicesSheet(model) {
       if (action === 'close') return closeSheet();
       if (action === 'matching-info') return openInfoSheet('powerMatching');
       const [verb, role] = action.split(':');
-      if (verb === 'disconnect') { d.disconnect(role); if (role === 'externalPowerMeter') model.powerSource = 'trainer'; model.onChange(); return; }
+      if (verb === 'disconnect') {
+        const reconnecting = d.devices[role]?.reconnecting === true;
+        if (model.busy && !reconnecting) return;
+        d.disconnect(role); if (role === 'externalPowerMeter' && !model.busy) model.powerSource = 'trainer'; refreshSheet(); model.onChange(); return;
+      }
       if (verb === 'connect') {
         // connect() must request the chooser synchronously inside this click, before its first await.
         const pairing = d.connect(role); model.onChange();

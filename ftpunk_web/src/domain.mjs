@@ -1,4 +1,5 @@
 import { validatePlan, stepAt, trainingTarget, supportsIntensity, skipMessage } from './training.mjs';
+import { pauseEventText } from './rules/ride-interruption.mjs';
 // Ported from FTPunkDomain. No browser APIs: the workout clock is supplied by its owner.
 export const PRESETS = Object.freeze({
   standard: { title: '25 W / min', start: 100, step: 5, seconds: 12, cooldown: 75, warmup: 100, audience: 'Reference guideline · 60 kg and above' },
@@ -49,7 +50,7 @@ export class RampEngine {
   constructor(config, { demo = false, date = new Date().toISOString(), devices = [], training = null } = {}) {
     this.phase = 'waiting'; this.target = null; this.phaseStartedAt = 0; this.lastTick = 0; this.lastAnalysis = -Infinity; this.lowCadenceSince = null; this.lastPower = null; this.lastCadence = null; this.liveBest = null;
     if (training) training = validatePlan(training);
-    this.trainingStartedAt = null; this.pausedAt = null; this.pausedSeconds = 0; this.skippedSeconds = 0; this.freeRideTarget = training?.resistance == null ? training?.steps[0].watts : null; this.resistanceLevel = training?.resistance ?? null; this.intensity = 100;
+    this.trainingStartedAt = null; this.pausedAt = null; this.pauseReason = null; this.pausedSeconds = 0; this.skippedSeconds = 0; this.freeRideTarget = training?.resistance == null ? training?.steps[0].watts : null; this.resistanceLevel = training?.resistance ?? null; this.intensity = 100;
     this.session = { training, id: uuid(), startedAt: date, configuration: structuredClone(config), isDemo: demo, devices, samples: [], events: [], outcome: null, result: null, endedAtOffset: null };
   }
   get active() { return !['completed', 'interrupted'].includes(this.phase); }
@@ -70,12 +71,22 @@ export class RampEngine {
   transition(phase, time) { this.phase = phase; this.phaseStartedAt = time; this.event(time, PHASES[phase]); }
   tick(time) {
     if (!this.active || !Number.isFinite(time) || time < this.lastTick) return;
-    const delta = time - this.lastTick; this.lastTick = time;
+    const previous = this.lastTick, delta = time - previous, training = this.session.training != null; this.lastTick = time;
     if (this.phase === 'paused') return;
-    if (delta > 3 && this.phase !== 'waiting') return this.interrupt(time, 'Workout scheduling was interrupted.');
+    if (delta > 3 && this.phase !== 'waiting') {
+      // A workout or free ride waits for the rider (the training clock stops where the gap began); the FTP test ends as before.
+      if (training) return this.enterPause(previous, 'schedulingGap', 'Workout scheduling was interrupted.');
+      return this.interrupt(time, 'Workout scheduling was interrupted.');
+    }
     const c = this.session.configuration, p = PRESETS[c.preset];
     const fresh = this.lastPower && time >= this.lastPower.time && time - this.lastPower.time <= 2;
-    if (this.phase !== 'waiting' && !fresh) return this.interrupt(time, 'Power from the selected source is no longer fresh.');
+    // After the tab itself stalled (over a second between ticks), readings that arrived meanwhile are still queued behind this tick:
+    // a workout judges freshness on the next one. The FTP test keeps its rule.
+    const catchingUp = training && delta > 1;
+    if (this.phase !== 'waiting' && !fresh && !catchingUp) {
+      if (training) return this.enterPause(time, 'staleData', 'Power from the selected source is no longer fresh.');
+      return this.interrupt(time, 'Power from the selected source is no longer fresh.');
+    }
     const cadenceFresh = this.lastCadence && time >= this.lastCadence.time && time - this.lastCadence.time <= 2;
     if (this.phase === 'waiting') {
       const moving = c.cadenceSource === 'unavailable' ? this.lastPower?.watts > 0 : cadenceFresh && this.lastCadence.rpm >= 20;
@@ -116,16 +127,21 @@ export class RampEngine {
     return this.phase === 'paused' && Number.isFinite(time) && time >= this.lastTick && power?.watts > 0 && time >= power.time && time - power.time <= 2 &&
       (this.session.configuration.cadenceSource === 'unavailable' || cadence && time >= cadence.time && time - cadence.time <= 2 && cadence.rpm >= 20);
   }
-  pause(time) {
+  /** Pauses a workout or free ride. `reason` is one of PAUSE_REASONS; an interruption adds a second event line with `detail`. */
+  pause(time, reason = 'manual', detail = null) {
     if (!this.session.training || !['waiting', 'riding'].includes(this.phase) || !Number.isFinite(time) || time < this.lastTick) return false;
     this.tick(time); if (!['waiting', 'riding'].includes(this.phase)) return false;
-    this.phaseBeforePause = this.phase; this.pausedAt = time; this.phase = 'paused'; this.target = null;
-    this.event(time, 'Training paused; trainer release requested'); return true;
+    this.enterPause(time, reason, detail); return true;
+  }
+  enterPause(time, reason, detail) {
+    this.phaseBeforePause = this.phase; this.pausedAt = time; this.phase = 'paused'; this.target = null; this.pauseReason = reason;
+    this.event(time, 'Training paused; trainer release requested');
+    const text = pauseEventText(reason, detail); if (text) this.event(time, text);
   }
   resume(time) {
     if (!this.canResume(time)) return false;
     if (this.trainingStartedAt != null) { this.pausedSeconds += time - this.pausedAt; this.phaseStartedAt += time - this.pausedAt; }
-    this.pausedAt = null; this.phase = this.phaseBeforePause; this.phaseBeforePause = null; this.lastTick = time;
+    this.pausedAt = null; this.phase = this.phaseBeforePause; this.phaseBeforePause = null; this.pauseReason = null; this.lastTick = time;
     this.target = this.phase === 'riding' ? this.resumeTarget : null;
     this.event(time, 'Training resumed'); return true;
   }

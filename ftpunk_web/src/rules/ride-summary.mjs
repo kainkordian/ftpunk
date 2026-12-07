@@ -142,8 +142,10 @@ export class AutoPause {
   static stopSeconds = 2; static startSeconds = 2; static stoppedWatts = 10;
   constructor() { this.reset(); }
   reset() { this.stoppedSince = null; this.pedallingSince = null; this.automatic = false; }
-  /** @returns {'pause'|'resume'|null} */
-  update({ time, phase, power, cadence = null, canResume }) {
+  /** `pausedByInterruption`: the pause is one the ride made for the rider (a lost device, no data, the tab suspended), not their own:
+   *  it resumes like an automatic pause once pedalling is fresh again.
+   *  @returns {'pause'|'resume'|null} */
+  update({ time, phase, power, cadence = null, canResume, pausedByInterruption = false }) {
     if (phase === 'riding') {
       this.pedallingSince = null;
       // A missing reading never counts as a stop; either reading at (near) zero does.
@@ -155,7 +157,7 @@ export class AutoPause {
     }
     if (phase === 'paused') {
       this.stoppedSince = null;
-      if (!this.automatic || !canResume) { this.pedallingSince = null; return null; }
+      if (!(this.automatic || pausedByInterruption) || !canResume) { this.pedallingSince = null; return null; }
       this.pedallingSince ??= time;
       if (time - this.pedallingSince >= AutoPause.startSeconds) { this.automatic = false; this.pedallingSince = null; return 'resume'; }
       return null;
