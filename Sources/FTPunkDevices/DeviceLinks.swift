@@ -28,8 +28,9 @@ public struct DeviceLinks: Equatable, Sendable {
     private var names: [DeviceRole: String] = [:]
     public init() {}
 
-    /// Only the devices a ride depends on come back by themselves: the trainer and the power meter.
-    public static func reconnects(_ role: DeviceRole) -> Bool { role == .trainer || role == .pedals }
+    /// Every device that dropped by itself is searched for again: trainer, power meter and heart-rate strap. Only the
+    /// trainer and power meter pause a ride while they are away (that is the app's call, not this type's).
+    public static func reconnects(_ role: DeviceRole) -> Bool { true }
 
     public func state(_ role: DeviceRole) -> DeviceLinkState { states[role] ?? .disconnected }
     /// The device that is away, for "Reconnecting Assioma…".
@@ -44,7 +45,7 @@ public struct DeviceLinks: Equatable, Sendable {
     }
 
     /// A connected device dropped without the rider asking (`riderDisconnected` is the rider asking).
-    /// Trainer and power meter are retried; a drop of anything else, or of a device that was never connected, is a failure.
+    /// A connected device is retried; a drop of a device that was never connected is a failure.
     public mutating func dropped(_ role: DeviceRole, name: String?, at time: Double) -> Outcome {
         switch state(role) {
         case .connected where Self.reconnects(role):

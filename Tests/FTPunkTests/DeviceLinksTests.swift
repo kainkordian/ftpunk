@@ -14,11 +14,12 @@ import Testing
         }
     }
 
-    @Test func otherDevicesAndNeverConnectedOnesAreNotRetried() {
+    @Test func aHeartRateStrapIsRetriedButNeverConnectedDevicesAreNot() {
         var links = DeviceLinks()
         links.connected(.heartRate, name: "Strap", at: 0)
-        #expect(links.dropped(.heartRate, name: "Strap", at: 5) == .failure)
-        #expect(links.state(.heartRate) == .disconnected)
+        #expect(links.dropped(.heartRate, name: "Strap", at: 5) == .reconnect)
+        #expect(links.state(.heartRate) == .reconnecting && links.reconnectingName(.heartRate) == "Strap")
+        #expect(links.connected(.heartRate, name: "Strap", at: 25) == 20)
         // A trainer that never connected failing is an ordinary failure.
         #expect(links.dropped(.trainer, name: nil, at: 6) == .failure)
         #expect(links.attemptFailed(.trainer) == .failure)
@@ -55,9 +56,9 @@ import Testing
         links.connected(.trainer, name: "Suito", at: 0); links.connected(.pedals, name: "Assioma DUO", at: 0)
         links.connected(.heartRate, name: "Strap", at: 0)
         let lost = links.bluetoothUnavailable(at: 50, names: [.trainer: "Suito", .pedals: "Assioma DUO", .heartRate: "Strap"])
-        #expect(Set(lost) == [.trainer, .pedals])
+        #expect(Set(lost) == [.trainer, .pedals, .heartRate])
         #expect(links.state(.trainer) == .reconnecting && links.state(.pedals) == .reconnecting)
-        #expect(links.state(.heartRate) == .disconnected)
+        #expect(links.state(.heartRate) == .reconnecting)
         // Off again (or a late disconnect callback) adds nothing new.
         #expect(links.bluetoothUnavailable(at: 60, names: [:]).isEmpty)
         #expect(links.dropped(.trainer, name: "Suito", at: 61) == .reconnect)

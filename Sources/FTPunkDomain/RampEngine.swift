@@ -112,7 +112,10 @@ public struct RideEngine: Sendable {
             interrupt(at: time, reason: "Workout scheduling was interrupted."); return
         }
         let fresh = lastPower.map({ time >= $0.time && time - $0.time <= 2 }) ?? false
-        if phase != .waiting && !fresh {
+        // After the app itself stalled (over a second between ticks), readings that arrived meanwhile are still queued
+        // behind this tick: a workout judges freshness on the next one. The FTP test keeps its rule.
+        let catchingUp = session.training != nil && time - lastTick > 1
+        if phase != .waiting && !fresh && !catchingUp {
             if session.training != nil {
                 enterPause(at: time, reason: .staleData, detail: "Power from the selected source is no longer fresh."); return
             }

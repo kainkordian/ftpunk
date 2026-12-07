@@ -227,9 +227,10 @@ public enum TargetSeries {
 /// A pause the rider made by hand is never resumed automatically.
 public struct AutoPause: Sendable {
     public enum Action: Equatable, Sendable { case pause, resume }
-    /// Two seconds of either zero power or zero cadence. Pedals report zero about a second after the last stroke,
-    /// so this pauses about three seconds after the rider stops.
+    /// Two seconds of either near-zero power or zero cadence. Pedals keep reporting a watt or two for a few seconds
+    /// after the last stroke and repeat their last cadence until then, so power under `stoppedWatts` counts as a stop.
     public static let stopSeconds = 2.0
+    public static let stoppedWatts = 10.0
     public static let startSeconds = 2.0
     private var stoppedSince: Double?
     private var pedallingSince: Double?
@@ -249,7 +250,7 @@ public struct AutoPause: Sendable {
         case .riding:
             pedallingSince = nil
             // A missing reading never counts as a stop; either reading at zero does.
-            let stopped = (power.map { $0 < 1 } ?? false) || (cadence.map { $0 <= 0 } ?? false)
+            let stopped = (power.map { $0 < Self.stoppedWatts } ?? false) || (cadence.map { $0 <= 0 } ?? false)
             guard stopped else { stoppedSince = nil; automatic = false; return nil }
             let since = stoppedSince ?? time
             stoppedSince = since

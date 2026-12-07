@@ -40,7 +40,7 @@ private func shortPlan() throws -> TrainingPlan {
     // A workout waits for the rider instead of ending (plan 14); the FTP test still ends (RideInterruptionTests).
     for (late, reason) in [(2.01, PauseReason.staleData), (10.0, .schedulingGap)] {
         var e = RideEngine(configuration: try trainingConfig(), training: try shortPlan())
-        e.receive(RideSample(time: 0, power: 100, cadence: 90)); e.tick(at: 0); e.tick(at: late)
+        e.receive(RideSample(time: 0, power: 100, cadence: 90)); e.tick(at: 0); e.tick(at: 1); e.tick(at: 1.5); e.tick(at: late)
         #expect(e.phase == .paused); #expect(e.pauseReason == reason); #expect(e.targetPower == nil)
         #expect(e.session.outcome == nil && e.session.endedAtOffset == nil)
         #expect(e.trainingElapsed <= 2.01) // the training clock stopped where the data stopped, not at the late tick

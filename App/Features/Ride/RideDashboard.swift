@@ -135,8 +135,10 @@ struct RideDashboard: View {
                             DashCaption(text: power == nil ? "No signal" : "Power · \(powerWindow) s", size: m.caption, color: power == nil ? RideStyle.warning : RideStyle.dim, symbol: power == nil ? "exclamationmark.triangle" : "bolt.fill")
                             Image(systemName: "chevron.down").font(.ftp(16 * s, weight: .bold)).foregroundStyle(power == nil ? RideStyle.warning : RideStyle.dim)
                         }
+                        // The padding and the capsule belong to the label, so the whole pill opens the menu, not only the bolt.
+                        .padding(10 * s).background(RideStyle.raised, in: Capsule()).contentShape(Capsule())
                     }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(10 * s).background(RideStyle.raised, in: Capsule())
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Power average, \(powerWindow) seconds. Change")
                     Spacer(minLength: 0)
                     if training { targetStepper(m) }

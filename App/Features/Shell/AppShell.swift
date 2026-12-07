@@ -62,7 +62,7 @@ struct SidebarShell: View {
                     Text("DEVICES").ftpText(.caption, weight: .bold).foregroundStyle(Theme.secondary)
                     device("Trainer", light: model.deviceSummary.trainer, required: true, reconnecting: model.deviceSummary.trainerReconnecting)
                     device("Power meter", light: model.deviceSummary.power, reconnecting: model.deviceSummary.powerReconnecting)
-                    device("Heart rate", light: model.deviceSummary.heartRate)
+                    device("Heart rate", light: model.deviceSummary.heartRate, reconnecting: model.deviceSummary.heartRateReconnecting)
                     if model.demoMode { StatusPill(text: "Mock sensors", symbol: "ladybug", tone: .warning) }
                     Text("Connect").ftpText(.headline).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Theme.accent)
                 }.padding(14).ftpCard(fill: 0)

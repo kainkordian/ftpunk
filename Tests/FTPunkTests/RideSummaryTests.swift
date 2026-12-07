@@ -99,6 +99,17 @@ private func config() throws -> SessionConfiguration {
     #expect(manual.update(time: 0, phase: .waiting, power: 0, canResume: false) == nil)
 }
 
+@Test func autoPauseCountsThePedalsResidualWattsAsAStop() {
+    // Assioma pedals report 1–2 W and repeat the last cadence for a few seconds after the last stroke (ride of 2026-12-05).
+    var rule = AutoPause()
+    #expect(AutoPause.stoppedWatts == 10)
+    #expect(rule.update(time: 0, phase: .riding, power: 2, cadence: 85, canResume: false) == nil)
+    #expect(rule.update(time: 1, phase: .riding, power: 1, cadence: 85, canResume: false) == nil)
+    #expect(rule.update(time: 2, phase: .riding, power: 1, cadence: 85, canResume: false) == .pause)
+    var easy = AutoPause()
+    for t in stride(from: 0.0, through: 10, by: 1) { #expect(easy.update(time: t, phase: .riding, power: 10, cadence: 40, canResume: true) == nil) }
+}
+
 @Test func autoPausePausesOnCadenceAloneAndIgnoresAShortSoftPedallingDip() {
     var cadenceOnly = AutoPause()
     #expect(cadenceOnly.update(time: 0, phase: .riding, power: 80, cadence: 0, canResume: false) == nil)

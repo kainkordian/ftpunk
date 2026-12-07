@@ -24,6 +24,17 @@ private func pedal(_ e: inout RideEngine, from start: Double, to end: Double) {
     e.tick(at: end)
 }
 
+@Test func aWorkoutLetsReadingsQueuedBehindAnAppStallArriveBeforeCallingThemStale() throws {
+    // Ride of 2026-12-05: every sensor stalled for ~1.8 s together and arrived just after the tick that paused the workout.
+    var e = try riding(for: 10)
+    e.tick(at: 12.5)
+    #expect(e.phase == .riding)
+    e.receive(RideSample(time: 12.5, power: 100, cadence: 90)); e.tick(at: 12.75)
+    #expect(e.phase == .riding)
+    e.tick(at: 13); e.tick(at: 14); e.tick(at: 14.75) // without new readings the next regular tick pauses
+    #expect(e.phase == .paused && e.pauseReason == .staleData)
+}
+
 @Test func stalePowerPausesAWorkoutAndResumingContinuesTheSameSecond() throws {
     var e = try riding(for: 10)
     #expect(e.phase == .riding && e.trainingElapsed == 10)

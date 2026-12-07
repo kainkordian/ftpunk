@@ -169,6 +169,7 @@ Owner clarifications (2026-11-13): cyan overrides the Next tile during the last 
 Each item needs a decision from the owner before a plan is written.
 
 - Web port of the plan 11 ride dashboard (native first).
+- Power matching: a cadence term (ride of 2026-12-05 read ~0.5 W/rpm high below 80 rpm at a fixed target; few low-cadence bins, recheck on more rides). Find the cause of the ~1.8 s app stalls in that ride (workouts now wait one tick instead of pausing).
 - FTP test: let a device drop during the warm-up pause and wait like a workout (plan 14 leaves the test unchanged).
 - Power matching: remember the last warm trainer model per trainer (contradicts the 2026-11-04 decision); give the FTP test plan 13's fade guard (plan 13 leaves the test untouched).
 - Web: park Chaindance there too and port plan 13's workout matcher tuning (the web app keeps both as they are for now).

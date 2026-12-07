@@ -188,6 +188,7 @@ public struct DeviceSummary: Equatable, Sendable {
     /// A dropped trainer / power meter that is being searched for again; the sidebar says "Reconnecting…" for it.
     public var trainerReconnecting = false
     public var powerReconnecting = false
+    public var heartRateReconnecting = false
 
     /// The sidebar's word for one device row.
     public static func rowWord(light: DeviceLight, required: Bool, reconnecting: Bool) -> String {
@@ -199,7 +200,7 @@ public struct DeviceSummary: Equatable, Sendable {
     /// `trainerReconnecting` and `powerReconnecting` carry the name of a device that dropped and is being reconnected.
     public static func make(mock: Bool, trainerConnected: Bool, trainerReady: Bool, powerSource: PowerSource,
                             externalMeterConnected: Bool, heartRateConnected: Bool,
-                            trainerReconnecting: String? = nil, powerReconnecting: String? = nil) -> DeviceSummary {
+                            trainerReconnecting: String? = nil, powerReconnecting: String? = nil, heartRateReconnecting: String? = nil) -> DeviceSummary {
         if mock {
             return DeviceSummary(trainer: .ready, power: .ready, heartRate: .ready, description: "Mock sensors: trainer, power and heart rate simulated", reconnectingText: nil)
         }
@@ -214,7 +215,8 @@ public struct DeviceSummary: Equatable, Sendable {
         var description = "Trainer \(word(trainerLight)). Power from \(powerSource == .trainer ? "trainer" : "external meter") \(word(powerLight)). Heart rate \(word(heartLight))."
         if let reconnecting { description += " " + reconnecting }
         return DeviceSummary(trainer: trainerLight, power: powerLight, heartRate: heartLight, description: description, reconnectingText: reconnecting,
-                             trainerReconnecting: trainerAway, powerReconnecting: meterAway)
+                             trainerReconnecting: trainerAway, powerReconnecting: meterAway,
+                             heartRateReconnecting: heartRateReconnecting != nil && !heartRateConnected)
     }
 }
 

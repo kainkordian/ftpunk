@@ -37,7 +37,8 @@ extension AppModel {
         .make(mock: demoMode, trainerConnected: bluetooth.names[.trainer] != nil, trainerReady: bluetooth.trainerReady,
               powerSource: powerSource, externalMeterConnected: bluetooth.names[.pedals] != nil,
               heartRateConnected: bluetooth.names[.heartRate] != nil,
-              trainerReconnecting: bluetooth.links.reconnectingName(.trainer), powerReconnecting: bluetooth.links.reconnectingName(.pedals))
+              trainerReconnecting: bluetooth.links.reconnectingName(.trainer), powerReconnecting: bluetooth.links.reconnectingName(.pedals),
+              heartRateReconnecting: bluetooth.links.reconnectingName(.heartRate))
     }
 
     /// The paused panel's reason in plain words, or nil while the ride is not paused.
