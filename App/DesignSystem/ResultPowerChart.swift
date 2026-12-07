@@ -99,8 +99,15 @@ struct ResultPowerChart: View {
             if let hover { RideChartHoverOverlay(proxy: proxy, session: session, hover: hover, chart: "power") }
         }
         .frame(height: 210)
-        .accessibilityLabel("Recorded power from \(session.configuration.resolvedPowerSource.title) over time" + (targets.isEmpty ? "" : ", with the target power") + (trainerPoints.isEmpty ? "" : " and the power the trainer reported"))
+        .accessibilityLabel(chartLabel)
         .accessibilityValue(accessibilityValue(bands: bands, best: best))
+    }
+
+    private var chartLabel: String {
+        var text: String = "Recorded power from " + session.configuration.resolvedPowerSource.title + " over time"
+        if !targets.isEmpty { text += ", with the target power" }
+        if !trainerPoints.isEmpty { text += " and the power the trainer reported" }
+        return text
     }
 
     private func labels(proxy: ChartProxy, bands: [ResultBand], best: ResultBand?) -> some View {

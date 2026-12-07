@@ -39,7 +39,7 @@ struct MetricTile: View {
         .overlay(alignment: .topTrailing) { if let corner { CornerReadingBox(reading: corner).padding(Space.s) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(value.map { "\($0) \(unit)" + (caption.map { ". \($0)" } ?? "") + (corner.map { ". \($0.accessibilityText)" } ?? "") } ?? missingDescription)
+        .accessibilityValue(MetricTile.spoken(value: value, unit: unit, caption: caption, corner: corner, missing: missingDescription))
     }
 }
 
@@ -94,7 +94,18 @@ struct MetricRow: View {
         .overlay(alignment: .topTrailing) { if let corner { CornerReadingBox(reading: corner).padding(Space.xs) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(value.map { "\($0) \(unit)" + (caption.map { ". \($0)" } ?? "") + (corner.map { ". \($0.accessibilityText)" } ?? "") } ?? missingDescription)
+        .accessibilityValue(MetricTile.spoken(value: value, unit: unit, caption: caption, corner: corner, missing: missingDescription))
+    }
+}
+
+extension MetricTile {
+    /// What VoiceOver reads for a tile or row: value and unit, then the caption and corner reading.
+    static func spoken(value: String?, unit: String, caption: String?, corner: CornerReading?, missing: String) -> String {
+        guard let value: String = value else { return missing }
+        var text: String = value + " " + unit
+        if let caption: String = caption { text += ". " + caption }
+        if let corner: CornerReading = corner { text += ". " + corner.accessibilityText }
+        return text
     }
 }
 

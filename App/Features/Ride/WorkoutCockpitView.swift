@@ -20,7 +20,7 @@ struct RideMoreReadings: View {
         let summary = RideSummary.make(session), track = RideTrack.make(session)
         let ridden = !track.points.isEmpty
         let whole: (Double?) -> String? = { $0.map { String(Int($0.rounded())) } }
-        var result = [
+        var result: [Item] = [
             Item(caption: "Avg power", value: whole(summary.averagePower), unit: "W", note: nil),
             Item(caption: "NP", value: whole(summary.normalizedPower), unit: "W", note: nil),
             Item(caption: "Max power", value: whole(summary.maximumPower), unit: "W", note: nil),
@@ -38,18 +38,30 @@ struct RideMoreReadings: View {
         return result
     }
 
+    private static func spoken(_ item: Item) -> String {
+        guard let value: String = item.value else { return "Not yet" }
+        var text: String = value + " " + item.unit
+        if let note: String = item.note {
+            let kind: String = note == "Sim." ? "simulated" : "estimated"
+            text += ", " + kind
+        }
+        return text
+    }
+
+    private func box(_ item: Item) -> some View {
+        ChaindanceBox(caption: item.caption, corner: item.note) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                ChaindanceNumber(text: item.value ?? "—", size: 34)
+                if item.value != nil { Text(item.unit).chaindanceCaption() }
+            }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel(item.caption)
+        .accessibilityValue(Self.spoken(item))
+    }
+
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Space.m)], spacing: Space.m) {
-            ForEach(items) { item in
-                ChaindanceBox(caption: item.caption, corner: item.note) {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                        ChaindanceNumber(text: item.value ?? "—", size: 34)
-                        if item.value != nil { Text(item.unit).chaindanceCaption() }
-                    }
-                }
-                .accessibilityElement(children: .ignore).accessibilityLabel(item.caption)
-                .accessibilityValue(item.value.map { "\($0) \(item.unit)" + (item.note.map { ", \($0 == "Sim." ? "simulated" : "estimated")" } ?? "") } ?? "Not yet")
-            }
+            ForEach(items) { (item: Item) in box(item) }
         }
     }
 }

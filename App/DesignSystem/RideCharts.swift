@@ -63,7 +63,13 @@ struct RideHeartRateChart: View {
         .chartOverlay { proxy in if let hover { RideChartHoverOverlay(proxy: proxy, session: session, hover: hover, chart: "heart") } }
         .frame(height: 130)
         .accessibilityLabel("Recorded heart rate over time")
-        .accessibilityValue(summary.averageHeartRate.map { "Average \(Int($0.rounded())) beats per minute" + (summary.maximumHeartRate.map { ", maximum \($0)" } ?? "") } ?? "")
+        .accessibilityValue(Self.heartRateSummary(summary))
+    }
+    private static func heartRateSummary(_ summary: RideSummary) -> String {
+        guard let average: Double = summary.averageHeartRate else { return "" }
+        var text: String = "Average " + String(Int(average.rounded())) + " beats per minute"
+        if let maximum: Int = summary.maximumHeartRate { text += ", maximum " + String(maximum) }
+        return text
     }
     private var axis: some AxisContent {
         AxisMarks { _ in
@@ -288,7 +294,7 @@ struct LivePowerChart: View {
             .chartXAxis { axis }.chartYAxis { axis }
             .chartYAxisLabel { Text(showsHeartRate ? "W · HR 0–220 bpm" : "W").foregroundStyle(Theme.secondary) }
             .frame(height: compact ? nil : 160).frame(maxHeight: compact ? .infinity : nil)
-            .accessibilityLabel("Measured power over the last ten minutes" + (targets.isEmpty ? "" : ", with the target power"))
+            .accessibilityLabel(targets.isEmpty ? "Measured power over the last ten minutes" : "Measured power over the last ten minutes, with the target power")
             .accessibilityIdentifier("live-power-chart")
         }
         .padding(compact ? 0 : Space.m)
