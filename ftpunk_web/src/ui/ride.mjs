@@ -5,12 +5,14 @@ import { registerRoute, openSheet, rerender } from './shell.mjs';
 import { PHASES, PRESETS } from '../domain.mjs';
 import { CadenceGuard, DurationFormat, phaseTimeline } from '../rules/presentation.mjs';
 import { activityTitle } from '../rules/progress.mjs';
+import { pausedNotice } from '../rules/dashboard.mjs';
 import { drawChart } from '../scene.mjs';
 import { matchingStatusText } from '../matching.mjs';
 import { rideVisualState, rideVisualInput, resolvePlacement, PLACEMENT_KEY, BRAND_NAME } from '../chaindance/state.mjs';
 import { cockpitLayout, coachingText, singleColumn } from '../chaindance/layout.mjs';
 import { chaindanceHTML, placementMenuHTML, ChaindanceView } from '../chaindance/view.mjs';
 import { dashboardHTML, updateDashboard, installDashboardKeys } from './dashboard.mjs';
+const pausedBanner = ride => `<p class="warn" role="status">⏸ ${esc(pausedNotice({ reason: ride.engine.pauseReason, reasonText: ride.pauseReasonText }))}</p>`;
 // The cockpits. The FTP test is built here (Chaindance strip or Large view, a hold to finish the ramp); workouts, free ERG and resistance rides use the
 // Chaindance-style dashboard in dashboard.mjs. Both: Pause/Resume and Stop & save (one tap). `render` builds the skeleton once; `update` sets text and swaps only the regions that changed.
 let keysInstalled = false, signature = null, lastHTML = new Map(), view = null, layoutObserver = null;
@@ -120,7 +122,7 @@ registerRoute('ride', {
         : engine.phase === 'cooldown' ? (s.result ? `<div class="card accent stack"><p class="label accent-text">Provisional result</p><h2>${Math.round(s.result.estimatedFTP)} W estimated FTP</h2><p class="footnote">${Math.round(s.result.factor * 100)} % of your best minute, ${Math.round(s.result.bestMinutePower)} W. The final result appears when you save.</p></div>` : '<p class="muted">ⓘ No FTP estimate from this ramp. You can still save the ride.</p>') : '');
     }
     // banners
-    setHTML('#cockpit-banners', `${s.isDemo ? `<p>${pill(ride.mockPaused ? 'Debug · stream paused' : 'Debug · mock sensors', 'warning', '▶')}</p>` : ''}${ride.trainingTransition ? `<p class="warn">${ride.trainingTransition === 'pausing' ? 'Releasing the trainer…' : 'Resuming the trainer…'}</p>` : paused ? '<p class="warn">⏸ Trainer released. Progress is paused. Pedal before resuming.</p>' : ''}${ride.finishing ? '<p class="warn">⏳ Confirming trainer stop…</p>' : ''}${s.endReason ? `<p class="notice error" role="alert">${esc(s.endReason)}</p>` : ''}${kind === 'ftp' && c.cadenceSource === 'unavailable' && engine.phase === 'ramp' ? '<p class="warn">⚠ No cadence source: hold to finish when you cannot continue.</p>' : ''}`);
+    setHTML('#cockpit-banners', `${s.isDemo ? `<p>${pill(ride.mockPaused ? 'Debug · stream paused' : 'Debug · mock sensors', 'warning', '▶')}</p>` : ''}${ride.trainingTransition ? `<p class="warn">${ride.trainingTransition === 'pausing' ? 'Releasing the trainer…' : 'Resuming the trainer…'}</p>` : paused ? pausedBanner(ride) : ''}${ride.finishing ? '<p class="warn">⏳ Confirming trainer stop…</p>' : ''}${s.endReason ? `<p class="notice error" role="alert">${esc(s.endReason)}</p>` : ''}${kind === 'ftp' && c.cadenceSource === 'unavailable' && engine.phase === 'ramp' ? '<p class="warn">⚠ No cadence source: hold to finish when you cannot continue.</p>' : ''}`);
     const busy = ride.trainingTransition != null;
     setHTML('#cockpit-controls', '');
     const status = ride.matchingStatus, visual = rideVisualState(rideVisualInput(engine, elapsed, { playbackSpeed: ride.demo ? ride.speed : 1 }));
@@ -132,7 +134,7 @@ registerRoute('ride', {
     const sig = `${s.id}/${engine.phase}/${ride.finishing}/${ride.trainingTransition}/${active}`;
     if (sig !== signature) {
       signature = sig;
-      $('#cockpit-actions').innerHTML = active ? `${kind === 'ftp' ? (engine.phase === 'ramp' ? holdButton('Hold to finish', 'finish') : '') : button(paused ? '▶ Resume' : '⏸ Pause', { kind: 'primary', action: 'pause-resume', disabled: busy, extra: { 'data-testid': 'pause-resume' } })}${button('Stop &amp; save', { kind: 'secondary', action: 'stop', extra: { 'data-testid': 'stop-save' } })}<span class="footnote grow">${s.isDemo ? 'Synthetic recording · never uploads' : 'Keep this tab visible during the ride.'}</span>`
+      $('#cockpit-actions').innerHTML = active ? `${kind === 'ftp' ? (engine.phase === 'ramp' ? holdButton('Hold to finish', 'finish') : '') : button(paused ? '▶ Resume' : '⏸ Pause', { kind: 'primary', action: 'pause-resume', disabled: busy, extra: { 'data-testid': 'pause-resume' } })}${button(paused ? 'Save and end' : 'Stop &amp; save', { kind: 'secondary', action: 'stop', extra: { 'data-testid': 'stop-save' } })}<span class="footnote grow">${s.isDemo ? 'Synthetic recording · never uploads' : 'Keep this tab visible during the ride.'}</span>`
         : `<span class="footnote">${ride.finishing ? 'Saving the recording and confirming the trainer stop…' : 'Recording saved.'}</span>`;
       bindHold($('#cockpit-actions'), { finish: () => ride.finishRamp() });
     }

@@ -8,6 +8,7 @@ import { indoorBike, cyclingPower, heartRate, heartRateMeasurement, PowerRange, 
 import { ControlPoint, BluetoothDevices, connectionError } from '../src/bluetooth.mjs';
 import { LocalStore, acquireRideLease, loadPreferences, savePreferences } from '../src/storage.mjs';
 import { RideController } from '../src/controller.mjs';
+import { DeviceLinks } from '../src/rules/ride-interruption.mjs';
 import { csv, tcx } from '../src/export.mjs';
 import { IntervalsClient } from '../src/intervals.mjs';
 
@@ -127,12 +128,32 @@ test('Free ERG changes persist until changed, and cannot restart an ended ride',
   e.adjustERG(120, .5); e.adjustERG(-10, .5); equal(e.target, 120); e.end(1); e.adjustERG(400, 2); equal(e.target, null);
   assert(e.session.events.some(v => v.message === 'ERG target changed to 120 W')); equal(e.session.result, null);
 });
-test('Workout signal loss and clock suspension stop targets', () => {
-  for (const time of [2.01, 10]) {
-    const e = new RampEngine(config(), { training: shortPlan() });
-    e.receive({ time: 0, power: 100, cadence: 90 }); e.tick(0); e.tick(time);
-    equal(e.phase, 'interrupted'); equal(e.target, null);
-  }
+test('Workout signal loss and clock suspension pause instead of ending, and resume at the same step', () => {
+  const stale = new RampEngine(config(), { training: shortPlan() });
+  stale.receive({ time: 0, power: 100, cadence: 90 }); stale.tick(0); stale.tick(2.01); equal(stale.phase, 'riding'); // the late tick itself is forgiven
+  stale.tick(2.5); equal(stale.phase, 'paused'); equal(stale.pauseReason, 'staleData'); equal(stale.target, null); assert(stale.active); assert(stale.session.outcome == null);
+  assert(stale.session.events.some(v => v.message === 'Paused: Power from the selected source is no longer fresh.'));
+  const gap = new RampEngine(config(), { training: shortPlan() });
+  gap.receive({ time: 0, power: 100, cadence: 90 }); gap.tick(0); gap.receive({ time: 1, power: 100, cadence: 90 }); gap.tick(1); gap.tick(10);
+  equal(gap.phase, 'paused'); equal(gap.pauseReason, 'schedulingGap'); equal(gap.pausedAt, 1); equal(gap.trainingElapsed, 1); equal(gap.target, null); assert(gap.session.outcome == null);
+  gap.receive({ time: 11, power: 100, cadence: 90 }); assert(gap.resume(11)); equal(gap.pauseReason, null); equal(gap.trainingElapsed, 1); equal(gap.currentStep.index, 0); equal(gap.target, 100);
+});
+test('A workout paused for a lost device keeps its clock and continues the same step', () => {
+  const e = new RampEngine(config(), { training: shortPlan() });
+  for (const t of [0, 1, 2]) { e.receive({ time: t, power: 100, cadence: 90 }); e.tick(t); }
+  assert(e.pause(2.5, 'deviceLost', 'Power meter disconnected.')); equal(e.pauseReason, 'deviceLost'); assert(e.session.outcome == null);
+  assert(e.session.events.some(v => v.message === 'Paused: Power meter disconnected.'));
+  e.tick(20); equal(e.phase, 'paused'); equal(e.trainingElapsed, 2.5);
+  e.receive({ time: 30, power: 100, cadence: 90 }); assert(e.resume(30)); equal(e.currentStep.index, 0); equal(e.trainingElapsed, 2.5); equal(e.target, 100);
+  e.receive({ time: 31, power: 150, cadence: 90 }); e.tick(31); equal(e.currentStep.index, 1); equal(e.target, 150);
+});
+test('A workout forgives one late tick while queued readings catch up; the FTP test does not', () => {
+  const e = new RampEngine(config(), { training: shortPlan() });
+  e.receive({ time: 0, power: 100, cadence: 90 }); e.tick(0); e.tick(2.5); equal(e.phase, 'riding');
+  e.receive({ time: 2.6, power: 100, cadence: 90 }); e.tick(2.7); equal(e.phase, 'riding');
+  const ramp = new RampEngine(config());
+  ramp.receive({ time: 0, power: 100, cadence: 90 }); ramp.tick(0); ramp.tick(2.5); equal(ramp.phase, 'interrupted');
+  const late = new RampEngine(config()); late.receive({ time: 0, power: 100, cadence: 90 }); late.tick(0); late.tick(10); equal(late.phase, 'interrupted'); equal(late.pauseReason, null);
 });
 test('A legacy progress ledger credits idempotently, ignores mock rides and new recordings add nothing', () => {
   const legacy = (ms, extra = {}) => ({ id: crypto.randomUUID(), isDemo: false, adventureEnabled: true, eligibleMilliseconds: ms, ...extra });
@@ -251,7 +272,7 @@ test('Stop during a pending restart wins and releases the trainer after the late
   await c.start(config(), { demo: true }); assert(c.finishing); acknowledge(); await drain();
   equal(c.engine.phase, 'completed'); equal(d.commands.at(-1), ['stop']); assert(!c.busy);
 });
-test('Power lost during restart and failed pause release both interrupt and attempt final Stop', async () => {
+test('Power lost during restart and a failed pause release keep the ride paused and attempt Stop', async () => {
   for (const failure of ['stale', 'release']) {
     const d = fakeDevices(); d.measurements.receive({ role: 'trainer', time: 0, power: 100 });
     let now = 0; const c = new RideController(d, new MemoryStore(), { now: () => now, lease: async () => () => {} });
@@ -260,7 +281,8 @@ test('Power lost during restart and failed pause release both interrupt and atte
     if (failure === 'release') { let attempt = 0; d.stop = async () => { d.commands.push(['stop']); if (!attempt++) throw Error('Release rejected'); }; }
     c.pauseTraining(); await c.trainingCommand; await drain();
     if (failure === 'stale') { d.start = async w => { d.commands.push(['start', w]); now = 5; }; c.resumeTraining(); await c.trainingCommand; await drain(); }
-    equal(c.engine.phase, 'interrupted'); equal(d.commands.at(-1), ['stop']); assert(!c.busy);
+    equal(c.engine.phase, 'paused'); assert(c.active); equal(d.commands.at(-1), ['stop']); equal(c.released, failure === 'stale');
+    c.stop(); await drain(); assert(!c.busy); equal(d.commands.at(-1), ['stop']);
   }
 });
 
@@ -412,6 +434,43 @@ test('Controller interrupts on selected meter disconnect and confirms trainer st
   d.onReading({ role: 'externalPowerMeter', time: 0.1, power: 100 }); d.onReading({ role: 'trainer', time: 0.1, cadence: 90 }); now = 0.1; ride.tick();
   d.onFailure('heartRate', 'Heart rate disconnected'); assert(ride.active); d.onFailure('externalPowerMeter', 'Meter disconnected'); await drain(); equal(ride.engine.phase, 'interrupted'); assert(released); equal(d.commands.at(-1)[0], 'stop');
 });
+test('A workout pauses when its meter drops, logs it and resumes by itself once the meter is back', async () => {
+  let now = 0; const d = fakeDevices(); d.links = new DeviceLinks(); d.links.connected('trainer', 'KICKR', 0); d.links.connected('externalPowerMeter', 'Assioma', 0);
+  d.devices = { trainer: { name: 'KICKR' }, externalPowerMeter: { name: 'Assioma' } }; d.measurements.receive({ role: 'externalPowerMeter', time: 0, power: 100 });
+  const c = new RideController(d, new MemoryStore(), { now: () => now, lease: async () => () => {} });
+  await c.start(config({ powerSource: 'externalPowerMeter' }), { training: freeRide(100) }); clearInterval(c.timer);
+  const pedal = (t, power = true) => { now = t; if (power) d.onReading({ role: 'externalPowerMeter', time: t, power: 120 }); d.onReading({ role: 'trainer', time: t, cadence: 90 }); c.tick(); };
+  for (let t = 0; t <= 2; t += 0.5) { pedal(t); await drain(); } equal(c.engine.phase, 'riding');
+  now = 3; d.links.dropped('externalPowerMeter', 'Assioma', 3); d.onDeviceLost('externalPowerMeter', 'Assioma', 'External power meter disconnected.'); await drain();
+  equal(c.engine.phase, 'paused'); equal(c.engine.pauseReason, 'deviceLost'); assert(c.active); equal(d.commands.at(-1), ['stop']); assert(c.released);
+  equal(c.pauseReasonText, 'Assioma lost, reconnecting…'); assert(!c.essentialDevicesConnected);
+  assert(c.engine.session.events.some(v => v.message === 'Assioma lost: External power meter disconnected.'));
+  assert(c.engine.session.events.some(v => v.message === 'Paused: Assioma lost, reconnecting…'));
+  for (let t = 3.5; t <= 7; t += 0.5) { pedal(t, false); await drain(); } equal(c.engine.phase, 'paused');
+  now = 7; equal(d.links.connected('externalPowerMeter', 'Assioma', 7), 4); d.onDeviceRestored('externalPowerMeter', 'Assioma', 4);
+  assert(c.engine.session.events.some(v => v.message === 'Assioma reconnected after 4 s'));
+  for (let t = 7; t <= 8.5; t += 0.5) { pedal(t); await drain(); } equal(c.engine.phase, 'paused'); // two pedalled seconds first
+  pedal(9); await drain(); equal(c.engine.phase, 'riding'); equal(c.engine.pauseReason, null); equal(d.commands.at(-1)[0], 'start');
+  c.stop(); await drain(); assert(!c.busy);
+});
+test('An FTP test still ends when a device it needs drops, even while that device reconnects', async () => {
+  let now = 0; const d = fakeDevices(); d.links = new DeviceLinks(); d.links.connected('trainer', 'KICKR', 0); d.measurements.receive({ role: 'trainer', time: 0, power: 100 });
+  const c = new RideController(d, new MemoryStore(), { now: () => now, lease: async () => () => {} }); await c.start(config()); clearInterval(c.timer);
+  d.onReading({ role: 'trainer', time: 0.1, power: 100, cadence: 90 }); now = 0.1; c.tick();
+  d.onDeviceLost('heartRate', 'Polar', 'Heart rate disconnected.'); assert(c.active);
+  d.links.dropped('trainer', 'KICKR', 0.2); d.onDeviceLost('trainer', 'KICKR', 'Smart trainer disconnected.'); await drain();
+  equal(c.engine.phase, 'interrupted'); equal(d.commands.at(-1), ['stop']); assert(!c.busy);
+});
+test('A trainer command failure pauses a workout instead of ending it', async () => {
+  let now = 0; const d = fakeDevices(); d.measurements.receive({ role: 'trainer', time: 0, power: 100 });
+  const c = new RideController(d, new MemoryStore(), { now: () => now, lease: async () => () => {} }); await c.start(config(), { training: freeRide(100) }); clearInterval(c.timer);
+  d.setTarget = async () => { throw Error('The trainer did not confirm the target.'); };
+  d.onReading({ role: 'trainer', time: 0, power: 100, cadence: 90 }); c.tick(); await drain();
+  c.adjustERG(10); now = 0.5; d.onReading({ role: 'trainer', time: 0.5, power: 100, cadence: 90 }); c.tick(); await drain();
+  equal(c.engine.phase, 'paused'); equal(c.engine.pauseReason, 'trainerError'); assert(c.active);
+  assert(c.engine.session.events.some(v => v.message === 'Paused: The trainer did not confirm the target.'));
+  c.stop(); await drain(); assert(!c.busy);
+});
 test('Controller stops hardware on storage failure and releases its lease', async () => {
   const d = fakeDevices(); d.measurements.receive({ role: 'trainer', time: 0, power: 100 }); const store = new MemoryStore(); store.put = async () => { throw Error('quota'); }; let released = false, error;
   const ride = new RideController(d, store, { now: () => 0, lease: async () => () => { released = true; } }); ride.onError = e => { error = e; }; await ride.start(config()); assert(!ride.active); assert(error); assert(released); equal(d.commands.at(-1)[0], 'stop');
@@ -522,13 +581,34 @@ test('Malformed measurements do not refresh the power timestamp', async () => {
   await d.connect('trainer'); trainer.chars.get(0x2ad2).measure([0x40, 0, 0, 0, 200, 0]); now = 13;
   trainer.chars.get(0x2ad2).measure([0x40, 0]); equal(d.measurements.fresh('trainer', 'power', now), null); d.disconnect('trainer');
 });
-test('Unexpected Bluetooth disconnect clears readiness and notifies the workout owner', async () => {
-  const trainer = fakePeripheral('trainer', 'trainer-id'); const d = new BluetoothDevices({ bluetooth: { requestDevice: async () => trainer.device } }); let failed;
-  d.onFailure = role => { failed = role; }; await d.connect('trainer'); trainer.device.gatt.disconnect(); equal(failed, 'trainer'); assert(!d.trainerReady); equal(d.devices.trainer, undefined);
+test('Unexpected Bluetooth disconnect reconnects the device and tells the ride owner how long it was away', async () => {
+  const trainer = fakePeripheral('trainer', 'trainer-id'); let now = 10, retry;
+  const d = new BluetoothDevices({ bluetooth: { requestDevice: async () => trainer.device }, now: () => now, wait: () => new Promise(resolve => { retry = resolve; }) });
+  const lost = [], restored = [], failed = []; d.onDeviceLost = (...a) => lost.push(a); d.onDeviceRestored = (...a) => restored.push(a); d.onFailure = role => failed.push(role);
+  await d.connect('trainer'); equal(d.links.state('trainer'), 'connected');
+  let attempts = 0; const connect = trainer.device.gatt.connect; trainer.device.gatt.connect = async function () { if (!attempts++) throw Error('Out of range'); return connect.call(this); };
+  trainer.device.gatt.disconnect(); await drain();
+  equal(lost, [['trainer', 'Test trainer', 'Smart trainer disconnected.']]); equal(failed, []); assert(!d.trainerReady); assert(d.devices.trainer.reconnecting); equal(d.links.state('trainer'), 'reconnecting');
+  now = 16; retry(); await drain();
+  equal(restored, [['trainer', 'Test trainer', 6]]); assert(d.trainerReady); assert(!d.devices.trainer.reconnecting); equal(d.links.state('trainer'), 'connected');
+  equal(trainer.chars.get(0x2ad9).writes, [[0], [0]]);
+  d.disconnect('trainer'); equal(d.links.state('trainer'), 'disconnected'); equal(failed, []);
+});
+test('Stop reconnecting ends the retries; a drop while pairing still fails', async () => {
+  const meter = fakePeripheral('externalPowerMeter', 'meter-id'); let retry;
+  const d = new BluetoothDevices({ bluetooth: { requestDevice: async () => meter.device }, wait: () => new Promise(resolve => { retry = resolve; }) }); const failed = [];
+  d.onFailure = role => failed.push(role); await d.connect('externalPowerMeter');
+  let attempts = 0; meter.device.gatt.connect = async () => { attempts++; throw Error('Out of range'); };
+  meter.device.gatt.disconnect(); await drain(); equal(attempts, 1); assert(d.devices.externalPowerMeter.reconnecting);
+  d.disconnect('externalPowerMeter'); retry(); await drain(); equal(attempts, 1); equal(d.devices.externalPowerMeter, undefined); equal(d.links.state('externalPowerMeter'), 'disconnected'); equal(failed, []);
+  const hr = fakePeripheral('heartRate', 'hr-id'); hr.chars.get(0x2a37).startNotifications = async () => { hr.device.gatt.disconnect(); throw Error('Gone'); };
+  const h = new BluetoothDevices({ bluetooth: { requestDevice: async () => hr.device } }); h.onFailure = role => failed.push(role);
+  await rejects(() => h.connect('heartRate')); equal(h.devices.heartRate, undefined); equal(h.links.state('heartRate'), 'disconnected');
 });
 test('Losing trainer control rejects control and reports the takeover', async () => {
   const trainer = fakePeripheral('trainer', 'trainer-id'); const d = new BluetoothDevices({ bluetooth: { requestDevice: async () => trainer.device } }); let failure;
-  d.onFailure = (_, reason) => { failure = reason; }; await d.connect('trainer'); trainer.chars.get(0x2ada).measure([0xff]); assert(!d.trainerReady); assert(failure.includes('Another application')); d.disconnect('trainer');
+  d.onFailure = (_, reason) => { failure = reason; }; await d.connect('trainer'); trainer.chars.get(0x2ada).measure([0xff]); assert(!d.trainerReady); assert(failure.includes('Another application'));
+  await d.start(100); assert(d.trainerReady); equal(trainer.chars.get(0x2ad9).writes.slice(-3), [[0], [7], [5, 100, 0]]); d.disconnect('trainer');
 });
 test('Portable archive fixture preserves native results, sources and profile history', async () => {
   const url = new URL('./fixtures/portable-v1.json', import.meta.url);

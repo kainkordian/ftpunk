@@ -5,10 +5,11 @@ import { PHASES } from '../domain.mjs';
 import { DurationFormat } from '../rules/presentation.mjs';
 import { activityTitle } from '../rules/progress.mjs';
 import { WorkoutClock } from '../rules/ride-summary.mjs';
-import { heartLinePath, targetBoxState, nextStepText, rideFigures, FIGURES } from '../rules/dashboard.mjs';
+import { heartLinePath, targetBoxState, nextStepText, rideFigures, FIGURES, pausedNotice } from '../rules/dashboard.mjs';
 import { drawChart } from '../scene.mjs';
 import { rideVisualState, rideVisualInput } from '../chaindance/state.mjs';
 import { coachingText } from '../chaindance/layout.mjs';
+const pausedBanner = ride => `<p class="warn" role="status">⏸ ${esc(pausedNotice({ reason: ride.engine.pauseReason, reasonText: ride.pauseReasonText }))}</p>`;
 // The workout, free ERG and resistance dashboard in the Chaindance (RG/SP) style, without the rider scene. Mirrors App/Features/Ride/WorkoutCockpitView.swift.
 // `dashboardHTML` builds the skeleton once per ride screen; `updateDashboard` only sets text, attributes and the heart-rate path, so a tick never rebuilds the header or the boxes.
 const clock = DurationFormat.clock;
@@ -96,13 +97,13 @@ export function updateDashboard(model) {
   }
   if (workout) setText('#live-intensity', String(engine.intensity)); else setText('#live-kj', figuresCache.track.seconds > 0 ? String(Math.round(figuresCache.track.kilojoules)) : '0');
   // banners and the footer line
-  setHTML('#cockpit-banners', `${s.isDemo ? `<p>${pill(ride.mockPaused ? 'Debug · stream paused' : 'Debug · mock sensors', 'warning', '▶')}</p>` : ''}${ride.trainingTransition ? `<p class="warn">${ride.trainingTransition === 'pausing' ? 'Releasing the trainer…' : 'Resuming the trainer…'}</p>` : paused ? '<p class="warn">⏸ Trainer released. Progress is paused. Pedal before resuming.</p>' : ''}${ride.finishing ? '<p class="warn">⏳ Confirming trainer stop…</p>' : ''}${s.endReason ? `<p class="notice error" role="alert">${esc(s.endReason)}</p>` : ''}`);
+  setHTML('#cockpit-banners', `${s.isDemo ? `<p>${pill(ride.mockPaused ? 'Debug · stream paused' : 'Debug · mock sensors', 'warning', '▶')}</p>` : ''}${ride.trainingTransition ? `<p class="warn">${ride.trainingTransition === 'pausing' ? 'Releasing the trainer…' : 'Resuming the trainer…'}</p>` : paused ? pausedBanner(ride) : ''}${ride.finishing ? '<p class="warn">⏳ Confirming trainer stop…</p>' : ''}${s.endReason ? `<p class="notice error" role="alert">${esc(s.endReason)}</p>` : ''}`);
   setText('#cockpit-notes', kind === 'resistance' ? 'Use your gears and cadence to choose the effort. Levels are trainer-specific, not watts.' : paused ? 'Pedal until fresh power and cadence arrive, then resume.' : coachingText(rideVisualState(rideVisualInput(engine, elapsed, { playbackSpeed: ride.demo ? ride.speed : 1 })), engine.phase));
   // actions: only when what they offer changes
   const sig = `${s.id}/${engine.phase}/${ride.finishing}/${ride.trainingTransition}/${active}`;
   if (sig !== actionsSignature) {
     actionsSignature = sig;
-    $('#cockpit-actions').innerHTML = active ? `${button(paused ? '▶ Resume' : '⏸ Pause', { kind: 'primary', action: 'pause-resume', disabled: busy, extra: { 'data-testid': 'pause-resume' } })}${button('Stop &amp; save', { kind: 'secondary', action: 'stop', extra: { 'data-testid': 'stop-save' } })}<span class="cd-dim grow">${s.isDemo ? 'Synthetic recording · never uploads' : 'Keep this tab visible during the ride.'}</span>`
+    $('#cockpit-actions').innerHTML = active ? `${button(paused ? '▶ Resume' : '⏸ Pause', { kind: 'primary', action: 'pause-resume', disabled: busy, extra: { 'data-testid': 'pause-resume' } })}${button(paused ? 'Save and end' : 'Stop &amp; save', { kind: 'secondary', action: 'stop', extra: { 'data-testid': 'stop-save' } })}<span class="cd-dim grow">${s.isDemo ? 'Synthetic recording · never uploads' : 'Keep this tab visible during the ride.'}</span>`
       : `<span class="cd-dim">${ride.finishing ? 'Saving the recording and confirming the trainer stop…' : 'Recording saved.'}</span>`;
   }
   drawChart($('#power-chart'), s.samples, { target: engine.target });

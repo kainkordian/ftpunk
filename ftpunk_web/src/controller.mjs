@@ -4,6 +4,7 @@ import { PowerMatcher, TrainerWarmth } from './matching.mjs';
 import { route } from './protocol.mjs';
 import { acquireRideLease } from './storage.mjs';
 import { AutoPause } from './rules/ride-summary.mjs';
+import { interruptionAction, isInterruption, resumesAutomatically, pausePanelText, deviceLostText, deviceReconnectedText } from './rules/ride-interruption.mjs';
 /** Work the trainer has done since the app connected to it. It lives with the Bluetooth trainer connection (one record per connected trainer, so a reconnect starts cold
  *  and a second ride on the same connection starts warm); rides without a trainer connection (mock sensors) get a fresh one per ride. */
 const warmthByConnection = new WeakMap();
@@ -23,9 +24,52 @@ export class RideController {
       }
     };
     devices.onFailure = (role, reason) => {
-      const c = this.preparingConfiguration ?? this.engine?.session.configuration;
-      if (!this.demo && (this.starting || this.active) && c && (role === 'trainer' || role === c.powerSource || role === c.cadenceSource)) this.interrupt(reason);
+      if (this.demo || !this.busy || !this.isEssential(role)) return;
+      this.handleInterruption(role === 'trainer' ? 'trainerError' : 'deviceLost', reason, reason, this.devices.devices?.[role]?.name ?? null);
     };
+    // A device that dropped by itself is being reconnected (bluetooth.mjs): log it, then let the ride's kind decide.
+    devices.onDeviceLost = (role, name, reason) => {
+      if (this.demo || !this.busy) return;
+      if (this.active) this.engine.event(this.currentTime(), deviceLostText(name, reason));
+      if (this.isEssential(role)) this.handleInterruption('deviceLost', reason, pausePanelText('deviceLost', name, true), name);
+      this.onChange();
+    };
+    devices.onDeviceRestored = (role, name, seconds) => {
+      if (this.active && !this.demo) this.engine.event(this.currentTime(), deviceReconnectedText(name, seconds));
+      this.onChange();
+    };
+  }
+  currentTime() { if (!this.demo && this.origin != null) this.elapsed = Math.max(this.elapsed, this.now() - this.origin); return this.elapsed; }
+  isEssential(role) {
+    const c = this.preparingConfiguration ?? this.engine?.session.configuration;
+    return !!c && (role === 'trainer' || role === c.powerSource || role === c.cadenceSource);
+  }
+  /** Every device the running ride depends on is connected again and the trainer takes commands. */
+  get essentialDevicesConnected() {
+    if (this.demo || !this.engine) return true;
+    // A trainer whose control was lost but which is still connected counts: resuming asks for control again (BluetoothDevices.regainControl).
+    const c = this.engine.session.configuration, links = this.devices.links;
+    if (!links) return this.devices.trainerReady !== false;
+    return ['trainer', c.powerSource, c.cadenceSource].every(role => role === 'unavailable' || links.state(role) === 'connected');
+  }
+  /** A problem that used to end the ride. The FTP test still ends (`ride` is its reason); a workout or free ride pauses and waits for the rider
+   *  (`detail` is the log line), or only notes it when it is already paused (native AppModel.handleInterruption). */
+  handleInterruption(reason, ride, detail, deviceName = null) {
+    if (this.starting) { this.cancelStart = ride; return; }
+    if (!this.active) return;
+    const action = interruptionAction(!!this.engine.session.training, this.engine.phase);
+    if (action === 'interrupt') this.interrupt(ride);
+    else if (action === 'pause') this.pauseTraining(reason, detail, deviceName);
+    else if (action === 'logOnly') { this.engine.event(this.currentTime(), detail); this.checkpoint(true).catch(error => this.storageFailed(error)); this.onChange(); }
+  }
+  /** A trainer command failed: the FTP test ends, a workout or free ride pauses (or stays paused) and waits for the rider. */
+  trainerFault(error) { this.handleInterruption('trainerError', error.message, error.message, this.devices.devices?.trainer?.name ?? null); }
+  /** The paused panel's reason in plain words, or null while the ride is not paused. */
+  get pauseReasonText() {
+    const engine = this.engine; if (engine?.phase !== 'paused' || !engine.pauseReason) return null;
+    const links = this.devices.links, roles = links?.reconnectingRoles ?? [];
+    const name = this.pauseDeviceName ?? roles.map(role => links.reconnectingName(role)).find(Boolean) ?? null;
+    return pausePanelText(engine.pauseReason, name, roles.length > 0);
   }
   get active() { return this.engine?.active === true; }
   get busy() { return this.starting || this.finishing || this.active; }
@@ -57,7 +101,7 @@ export class RideController {
       }
       if (this.cancelStart) throw Error(this.cancelStart);
       this.demo = demo; this.speed = speed; this.scenario = scenario; this.mockPaused = false; this.elapsed = 0; this.origin = this.now(); this.lastWall = this.origin;
-      this.lastCheckpoint = -Infinity; this.lastAcknowledged = demo ? null : this.devices.range?.quantized(Math.round((training?.steps[0].watts ?? config.warmupPower) * (training ? intensity / 100 : 1))); this.lastResistance = training?.resistance ?? null; this.matcher = new PowerMatcher(); this.lastTrainerPower = null; this.matchLogPhase = null; this.matchLogTime = 0; this.warmthConnection = demo ? null : this.devices.devices?.trainer ?? null; this.warmth = warmthFor(this.warmthConnection); this.warmth.beginSession(); this.released = false; this.finalized = null;
+      this.lastCheckpoint = -Infinity; this.lastAcknowledged = demo ? null : this.devices.range?.quantized(Math.round((training?.steps[0].watts ?? config.warmupPower) * (training ? intensity / 100 : 1))); this.lastResistance = training?.resistance ?? null; this.matcher = new PowerMatcher(); this.lastTrainerPower = null; this.matchLogPhase = null; this.matchLogTime = 0; this.warmthConnection = demo ? null : this.devices.devices?.trainer ?? null; this.warmth = warmthFor(this.warmthConnection); this.warmth.beginSession(); this.released = false; this.finalized = null; this.pauseSideEffectsDone = false; this.pauseDeviceName = null;
       this.autoPause.reset();
       this.engine = new RampEngine(config, { demo, devices: demo ? [] : this.devices.snapshots, training });
       if (training?.kind === 'workout' && intensity !== 100) { if (!this.engine.setIntensity(intensity, 0)) throw Error('Choose 50–150% intensity within the trainer’s supported power range.'); }
@@ -82,11 +126,13 @@ export class RideController {
     if (this.demo) { if (!this.mockPaused) this.advanceMock(Math.min(delta, 0.5) * this.speed); }
     else {
       this.elapsed = now - this.origin; this.engine.tick(this.elapsed);
+      this.noteEnginePause();
       if (this.autoPauseEnabled && this.engine.session.training) {
         const power = this.engine.lastPower && this.elapsed - this.engine.lastPower.time <= 2 ? this.engine.lastPower.watts : null;
         const cadence = this.engine.lastCadence && this.elapsed - this.engine.lastCadence.time <= 2 ? this.engine.lastCadence.rpm : null;
-        const action = this.autoPause.update({ time: this.elapsed, phase: this.engine.phase, power, cadence, canResume: this.engine.canResume(this.elapsed) });
-        if (action === 'pause') this.pauseTraining(); else if (action === 'resume') this.resumeTraining();
+        // An interruption (a lost device, no data, the tab suspended) resumes by itself like a stop in pedalling does.
+        const action = this.autoPause.update({ time: this.elapsed, phase: this.engine.phase, power, cadence, canResume: this.engine.canResume(this.elapsed) && this.essentialDevicesConnected, pausedByInterruption: resumesAutomatically(this.engine.pauseReason) });
+        if (action === 'pause') this.pauseTraining('automatic'); else if (action === 'resume') this.resumeTraining();
       }
       if (this.lastTrainerPower) this.warmth.add(this.lastTrainerPower);
       if (this.active && !this.pending) {
@@ -141,7 +187,7 @@ export class RideController {
     const current = () => owned() && this.engine.phase !== 'paused';
     const pending = Promise.resolve().then(() => { if (current()) return action(); }).then(() => {
       if (current()) acknowledged();
-    }).catch(error => { if (owned()) this.interrupt(error.message); }).finally(() => {
+    }).catch(error => { if (owned()) this.trainerFault(error); }).finally(() => {
       if (this.pending === pending) this.pending = null;
     });
     this.pending = pending;
@@ -180,17 +226,42 @@ export class RideController {
     if (!range) return;
     this.engine.adjustResistance(range.quantized(this.engine.resistanceLevel + steps * range.increment), this.elapsed); this.onChange();
   }
-  pauseTraining() {
-    if (!this.active || this.trainingTransition || !this.engine.session.training) return;
+  /** Pauses a workout or free ride. The rider's own pause and the stop-pedalling pause wait for the trainer to be free; an interruption
+   *  (a lost device, no data, a trainer fault) pauses at once, whatever the trainer is doing. */
+  pauseTraining(reason = 'manual', detail = null, deviceName = null) {
+    if (!this.active || !this.engine.session.training) return;
+    if (!isInterruption(reason) && this.trainingTransition) return;
     if (!this.demo) this.elapsed = Math.max(this.elapsed, this.now() - this.origin);
-    if (!this.engine.pause(this.elapsed)) { if (!this.active) void this.finalize(); this.onChange(); return; }
+    if (!this.engine.pause(this.elapsed, reason, detail)) {
+      if (this.engine.phase === 'paused' && detail) this.engine.event(this.elapsed, detail);
+      if (!this.active) void this.finalize(); this.onChange(); return;
+    }
+    this.pauseDeviceName = deviceName;
+    this.beginPauseSideEffects();
+  }
+  /** A pause the engine made by itself (no fresh power, the tab suspended): the same release and checkpoint as the rider's own. */
+  noteEnginePause() {
+    const engine = this.engine; if (engine?.phase !== 'paused' || this.pauseSideEffectsDone) return;
+    this.pauseDeviceName = engine.pauseReason === 'staleData' ? this.devices.devices?.[engine.session.configuration.powerSource]?.name ?? null : null;
+    this.beginPauseSideEffects();
+  }
+  beginPauseSideEffects() {
+    this.pauseSideEffectsDone = true;
     this.restartMatching();
-    if (this.demo) this.released = true;
-    else {
-      const pending = this.pending;
+    const links = this.devices.links, trainerAway = links ? links.state('trainer') !== 'connected' : !this.devices.trainerReady;
+    if (this.demo || trainerAway) {
+      // Nothing to release (no trainer, or it dropped: a reconnect resets its control, and resume starts it again).
+      this.released = true; this.lastAcknowledged = null;
+    } else {
+      const pending = this.pending, earlier = this.trainingCommand;
       this.changeTrainingState('pausing', async current => {
-        await pending; if (!current()) return;
-        await this.devices.stop();
+        await pending; await earlier; if (!current()) return;
+        try { await this.devices.stop(); }
+        catch (error) {
+          // The trainer lost control while releasing: it is reset when it reconnects, so the ride can resume then.
+          if (current() && !this.devices.trainerReady) { this.released = true; this.lastAcknowledged = null; }
+          throw error;
+        }
         if (current()) { this.released = true; this.lastAcknowledged = null; this.engine.event(this.elapsed, 'Trainer release confirmed for pause'); }
       });
     }
@@ -199,27 +270,44 @@ export class RideController {
   resumeTraining() {
     if (this.engine?.phase !== 'paused' || this.trainingTransition || !this.released) return;
     if (!this.demo) this.elapsed = Math.max(this.elapsed, this.now() - this.origin);
+    if (!this.essentialDevicesConnected) { this.onError(Error(`Waiting for ${this.pauseDeviceName ?? 'the lost device'} to reconnect.`)); return; }
     if (!this.engine.canResume(this.elapsed)) { this.onError(Error('Pedal until fresh power and cadence arrive, then resume.')); return; }
     const target = this.engine.resistanceLevel ?? this.engine.resumeTarget;
-    if (this.demo) { this.engine.resume(this.elapsed); this.released = false; this.restartMatching(); this.onChange(); return; }
+    if (this.demo) { this.engine.resume(this.elapsed); this.released = false; this.pauseSideEffectsDone = false; this.pauseDeviceName = null; this.restartMatching(); this.onChange(); return; }
     this.released = false; // Any attempted restart must be followed by Stop if cancelled.
     this.changeTrainingState('resuming', async current => {
       if (!current()) return;
-      if (this.engine.resistanceLevel != null) await this.devices.startResistance(target);
-      else await this.devices.start(this.devices.range.quantized(target));
-      if (!current()) return;
-      this.elapsed = Math.max(this.elapsed, this.now() - this.origin);
-      if (!this.engine.resume(this.elapsed)) throw Error('Fresh movement was lost while resuming. The ride has been interrupted.');
+      try {
+        if (this.engine.resistanceLevel != null) await this.devices.startResistance(target);
+        else await this.devices.start(this.devices.range.quantized(target));
+        if (!current()) return;
+        this.elapsed = Math.max(this.elapsed, this.now() - this.origin);
+        if (!this.engine.resume(this.elapsed)) {
+          // Fresh movement was lost while the trainer restarted: the ride simply stays paused.
+          await this.releaseAfterFailedResume(current);
+          this.onError(Error('Fresh movement was lost while resuming. Pedal until power and cadence arrive, then resume again.')); return;
+        }
+      } catch (error) {
+        if (current()) { await this.releaseAfterFailedResume(current); this.trainerFault(error); }
+        return;
+      }
+      this.pauseSideEffectsDone = false; this.pauseDeviceName = null;
       this.restartMatching(); this.lastAcknowledged = this.devices.range?.quantized(target); this.lastResistance = this.engine.resistanceLevel;
       this.checkpoint(true).catch(error => this.storageFailed(error));
     });
+  }
+  /** The trainer was (maybe) restarted for a resume that did not happen: stop it again and let the rider try once more. */
+  async releaseAfterFailedResume(current) {
+    if (!current()) return;
+    try { await this.devices.stop(); } catch { /* Released or not, the next resume starts the trainer again. */ }
+    this.released = true; this.lastAcknowledged = null;
   }
   changeTrainingState(state, action) {
     const id = this.engine.session.id;
     const owned = () => this.engine?.session.id === id && this.active;
     const current = () => owned() && this.engine.phase === 'paused';
     this.trainingTransition = state;
-    const work = Promise.resolve().then(() => action(current)).catch(error => { if (owned()) this.interrupt(error.message); }).finally(() => {
+    const work = Promise.resolve().then(() => action(current)).catch(error => { if (owned()) this.trainerFault(error); }).finally(() => {
       if (this.trainingCommand === work) { this.trainingCommand = null; this.trainingTransition = null; }
       this.onChange();
     });

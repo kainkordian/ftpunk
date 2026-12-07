@@ -1,3 +1,4 @@
+import { isInterruption } from './ride-interruption.mjs';
 import { rideSummary } from './ride-summary.mjs';
 import { speedAt, liveBalance } from './virtual-ride.mjs';
 import { DurationFormat } from './presentation.mjs';
@@ -45,4 +46,11 @@ export function rideFigures(session, track) {
     speed: ridden ? (speedAt(track, session.samples.at(-1)?.time ?? 0) * 3.6).toFixed(1) : null, distance: ridden ? (track.distance / 1000).toFixed(2) : null, balance: rounded == null ? null : `${rounded} / ${100 - rounded}`,
   };
   return FIGURES.map(f => ({ ...f, value: values[f.id], hidden: f.id === 'balance' && rounded == null }));
+}
+/** The paused banner of a workout or free ride: why it paused (an interruption: a lost device, no data, the tab suspended, a trainer fault) and what
+ *  happens next. The rider's own pause and the stop-pedalling pause keep the plain text. */
+export function pausedNotice({ reason, reasonText }) {
+  if (!isInterruption(reason) || !reasonText) return 'Trainer released. Progress is paused. Pedal before resuming.';
+  const lead = /[.…]$/.test(reasonText) ? reasonText : `${reasonText}.`;
+  return `${lead} Progress is paused: resume when it is back, or save and end.`;
 }

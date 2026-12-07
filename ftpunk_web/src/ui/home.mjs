@@ -7,7 +7,7 @@ import { deviceSummary, ftpStatusLine } from '../rules/presentation.mjs';
 
 export function devicesSummary(model) {
   const d = model.devices;
-  return deviceSummary({ mock: model.demoMode, trainerConnected: !!d.devices.trainer, trainerReady: d.trainerReady, powerSource: model.powerSource, externalMeterConnected: !!d.devices.externalPowerMeter?.ready, heartRateConnected: !!d.devices.heartRate?.ready });
+  return deviceSummary({ mock: model.demoMode, trainerConnected: !!d.devices.trainer, trainerReady: d.trainerReady, powerSource: model.powerSource, externalMeterConnected: !!d.devices.externalPowerMeter?.ready, heartRateConnected: !!d.devices.heartRate?.ready, reconnecting: Object.values(d.devices).filter(v => v.reconnecting).map(v => v.name) });
 }
 export function ftpCard(model) {
   const entry = model.ftpEntry, rider = model.profile;
