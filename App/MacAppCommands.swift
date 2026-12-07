@@ -7,7 +7,7 @@ struct MacAppCommands: Commands {
     let model: AppModel?
     @AppStorage("dashboardShowsMoreReadings") private var showsMoreReadings = false
 
-    private var running: Bool { model?.isActive == true }
+    private var running: Bool { model?.isActive ?? false }
     private var training: Bool { model?.engine?.session.training != nil }
     private var transitioning: Bool { model?.trainingTransition != nil }
     private var paused: Bool { model?.engine?.phase == .paused }

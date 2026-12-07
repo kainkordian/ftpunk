@@ -35,72 +35,7 @@ struct WorkoutProfileChart: View {
         let left = axisWidth
         let selected = selectedStep?.wrappedValue
         Canvas { context, size in
-            let plotWidth = size.width - left
-            if left > 0 {
-                for percent in [50.0, 100.0] {
-                    let y = size.height * (1 - percent / WorkoutProfile.scaleMaxPercent)
-                    context.draw(Text("\(Int(percent)) %").font(.ftp(.caption2)).monospacedDigit().foregroundStyle(Theme.secondary),
-                                 at: CGPoint(x: left - 4, y: y), anchor: .trailing)
-                }
-            }
-            if hasFTP && !dashboard {
-                // 100 % of FTP, so each bar can be read against the rider's threshold.
-                let y = size.height * (1 - 100 / WorkoutProfile.scaleMaxPercent)
-                var line = Path(); line.move(to: CGPoint(x: left, y: y)); line.addLine(to: CGPoint(x: size.width, y: y))
-                context.stroke(line, with: .color(Theme.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            }
-            let frames = WorkoutProfileGeometry.frames(bars: bars, size: size, left: left, dashboard: dashboard)
-            var outlined: [(path: Path, step: Int)] = []
-            for (index, (bar, segment)) in zip(bars, segments).enumerated() {
-                let x0 = left + plotWidth * bar.start, x1 = left + plotWidth * bar.end
-                let y0 = size.height * (1 - bar.startHeight), y1 = size.height * (1 - bar.endHeight)
-                var path = Path()
-                path.move(to: CGPoint(x: x0, y: size.height)); path.addLine(to: CGPoint(x: x0, y: y0))
-                path.addLine(to: CGPoint(x: max(x0 + 1, x1 - 0.5), y: y1)); path.addLine(to: CGPoint(x: max(x0 + 1, x1 - 0.5), y: size.height))
-                path.closeSubpath()
-                let done = progressSeconds.map { $0 >= segment.end } ?? false
-                let dimmed = selected.map { $0 != bar.step } ?? false
-                let state = WorkoutStepState.make(index: bar.step, currentStep: currentStep, count: plan.steps.count)
-                let fill = color(for: bar).opacity(state?.opacity ?? (done ? 0.4 : dimmed ? 0.6 : 1))
-                if dashboard {
-                    var clipped = context
-                    clipped.clip(to: Path(roundedRect: frames[index].fill, cornerRadius: frames[index].fillCornerRadius))
-                    clipped.fill(path, with: .color(fill))
-                } else { context.fill(path, with: .color(fill)) }
-                if selected == bar.step || state == .current { outlined.append((path, bar.step)) }
-            }
-            // The outline is built from the same slot as the fill, inset by half the line, one shape per step.
-            for step in Set(outlined.map(\.step)).sorted() {
-                let own = frames.filter { $0.step == step }
-                let radius = own.first?.outlineCornerRadius ?? 0
-                let slanted = own.contains { $0.sloped }
-                let bounds = outlined.filter { $0.step == step }.reduce(into: Path()) { $0.addPath($1.path) }
-                for rect in WorkoutProfileGeometry.outlines(forStep: step, in: frames) {
-                    var shape = Path(roundedRect: rect, cornerRadius: radius)
-                    if slanted { shape = shape.intersection(bounds) } // a ramp's top slopes: keep the part under its line
-                    context.stroke(shape, with: .color(Theme.text), style: StrokeStyle(lineWidth: WorkoutProfileGeometry.outlineLineWidth, lineJoin: .round))
-                }
-            }
-            if heartRate.count >= 2 {
-                let bottom = dashboard ? Double(max(0, (heartRate.map(\.bpm).min() ?? 100) - 8)) : 0
-                let top = dashboard ? Double((heartRate.map(\.bpm).max() ?? 160) + 8) : Double(max(200, heartRate.map(\.bpm).max() ?? 0))
-                var line = Path(), previous: Double?, previousPoint: CGPoint?
-                for point in heartRate {
-                    let p = CGPoint(x: left + plotWidth * min(1, max(0, point.time / total)), y: size.height * (1 - (Double(point.bpm) - bottom) / max(1, top - bottom)))
-                    // A gap of more than five seconds (a pause, a lost signal) breaks the line.
-                    if let previous, point.time - previous <= 5, let prior = previousPoint {
-                        if dashboard { line.addQuadCurve(to: CGPoint(x: (prior.x + p.x)/2, y: (prior.y + p.y)/2), control: prior) }
-                        else { line.addLine(to: p) }
-                    } else { line.move(to: p) }
-                    previous = point.time; previousPoint = p
-                }
-                if dashboard, let previousPoint { line.addLine(to: previousPoint) }
-                context.stroke(line, with: .color(Theme.heart), style: StrokeStyle(lineWidth: dashboard ? 3 : 2, lineCap: .round, lineJoin: .round))
-            }
-            if let progressSeconds {
-                let x = left + plotWidth * min(1, max(0, progressSeconds / total))
-                context.fill(Path(CGRect(x: x - 1.5, y: 0, width: 3, height: size.height)), with: .color(.primary))
-            }
+            draw(in: &context, size: size, bars: bars, segments: segments, total: total, hasFTP: hasFTP, left: left, selected: selected)
         }
         .safeAreaInset(edge: .bottom, spacing: 2) {
             if !stepHeartRates.isEmpty {
@@ -120,6 +55,102 @@ struct WorkoutProfileChart: View {
         .overlay { interactionLayer(left: left, bars: bars) }
         .modifier(ChartAccessibility(interactive: selectedStep != nil, label: accessibilityValue(peak: peak, hasFTP: hasFTP),
                                      steps: selectedStep == nil ? [] : WorkoutPreview.steps(for: plan, intensity: intensity, showValues: showsValues)))
+    }
+
+    // The Canvas drawing lives in typed helpers: one long closure made the Swift type checker time out on CI.
+    private func draw(in context: inout GraphicsContext, size: CGSize, bars: [ProfileBar], segments: [ProfileSegment],
+                      total: Double, hasFTP: Bool, left: CGFloat, selected: Int?) {
+        let plotWidth: CGFloat = size.width - left
+        drawAxis(in: &context, size: size, left: left, hasFTP: hasFTP)
+        drawBars(in: &context, size: size, bars: bars, segments: segments, left: left, plotWidth: plotWidth, selected: selected)
+        drawHeartRate(in: &context, size: size, total: total, left: left, plotWidth: plotWidth)
+        if let progressSeconds {
+            let x: CGFloat = left + plotWidth * CGFloat(min(1, max(0, progressSeconds / total)))
+            context.fill(Path(CGRect(x: x - 1.5, y: 0, width: 3, height: size.height)), with: .color(.primary))
+        }
+    }
+
+    private func drawAxis(in context: inout GraphicsContext, size: CGSize, left: CGFloat, hasFTP: Bool) {
+        if left > 0 {
+            for percent in [50.0, 100.0] {
+                let y: CGFloat = size.height * CGFloat(1 - percent / WorkoutProfile.scaleMaxPercent)
+                let label: Text = Text("\(Int(percent)) %").font(.ftp(.caption2)).monospacedDigit().foregroundStyle(Theme.secondary)
+                context.draw(label, at: CGPoint(x: left - 4, y: y), anchor: .trailing)
+            }
+        }
+        guard hasFTP && !dashboard else { return }
+        // 100 % of FTP, so each bar can be read against the rider's threshold.
+        let y: CGFloat = size.height * CGFloat(1 - 100 / WorkoutProfile.scaleMaxPercent)
+        var line = Path(); line.move(to: CGPoint(x: left, y: y)); line.addLine(to: CGPoint(x: size.width, y: y))
+        context.stroke(line, with: .color(Theme.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+    }
+
+    private func barPath(_ bar: ProfileBar, size: CGSize, left: CGFloat, plotWidth: CGFloat) -> Path {
+        let x0: CGFloat = left + plotWidth * CGFloat(bar.start), x1: CGFloat = left + plotWidth * CGFloat(bar.end)
+        let y0: CGFloat = size.height * CGFloat(1 - bar.startHeight), y1: CGFloat = size.height * CGFloat(1 - bar.endHeight)
+        let right: CGFloat = max(x0 + 1, x1 - 0.5)
+        var path = Path()
+        path.move(to: CGPoint(x: x0, y: size.height)); path.addLine(to: CGPoint(x: x0, y: y0))
+        path.addLine(to: CGPoint(x: right, y: y1)); path.addLine(to: CGPoint(x: right, y: size.height))
+        path.closeSubpath()
+        return path
+    }
+
+    private func drawBars(in context: inout GraphicsContext, size: CGSize, bars: [ProfileBar], segments: [ProfileSegment],
+                          left: CGFloat, plotWidth: CGFloat, selected: Int?) {
+        let frames = WorkoutProfileGeometry.frames(bars: bars, size: size, left: left, dashboard: dashboard)
+        var outlined: [(path: Path, step: Int)] = []
+        for (index, (bar, segment)) in zip(bars, segments).enumerated() {
+            let path = barPath(bar, size: size, left: left, plotWidth: plotWidth)
+            let done: Bool = progressSeconds.map { $0 >= segment.end } ?? false
+            let dimmed: Bool = selected.map { $0 != bar.step } ?? false
+            let state = WorkoutStepState.make(index: bar.step, currentStep: currentStep, count: plan.steps.count)
+            let opacity: Double = state?.opacity ?? (done ? 0.4 : dimmed ? 0.6 : 1)
+            let fill: Color = color(for: bar).opacity(opacity)
+            if dashboard {
+                var clipped = context
+                clipped.clip(to: Path(roundedRect: frames[index].fill, cornerRadius: frames[index].fillCornerRadius))
+                clipped.fill(path, with: .color(fill))
+            } else { context.fill(path, with: .color(fill)) }
+            if selected == bar.step || state == .current { outlined.append((path, bar.step)) }
+        }
+        // The outline is built from the same slot as the fill, inset by half the line, one shape per step.
+        for step in Set(outlined.map(\.step)).sorted() {
+            let own = frames.filter { $0.step == step }
+            let radius: CGFloat = own.first?.outlineCornerRadius ?? 0
+            let slanted: Bool = own.contains { $0.sloped }
+            var bounds = Path()
+            for item in outlined where item.step == step { bounds.addPath(item.path) }
+            for rect in WorkoutProfileGeometry.outlines(forStep: step, in: frames) {
+                var shape = Path(roundedRect: rect, cornerRadius: radius)
+                if slanted { shape = shape.intersection(bounds) } // a ramp's top slopes: keep the part under its line
+                context.stroke(shape, with: .color(Theme.text), style: StrokeStyle(lineWidth: WorkoutProfileGeometry.outlineLineWidth, lineJoin: .round))
+            }
+        }
+    }
+
+    private func drawHeartRate(in context: inout GraphicsContext, size: CGSize, total: Double, left: CGFloat, plotWidth: CGFloat) {
+        guard heartRate.count >= 2 else { return }
+        let readings: [Int] = heartRate.map(\.bpm)
+        let bottom: Double = dashboard ? Double(max(0, (readings.min() ?? 100) - 8)) : 0
+        let top: Double = dashboard ? Double((readings.max() ?? 160) + 8) : Double(max(200, readings.max() ?? 0))
+        let span: Double = max(1, top - bottom)
+        var line = Path()
+        var previous: Double?
+        var previousPoint: CGPoint?
+        for point in heartRate {
+            let x: CGFloat = left + plotWidth * CGFloat(min(1, max(0, point.time / total)))
+            let y: CGFloat = size.height * CGFloat(1 - (Double(point.bpm) - bottom) / span)
+            let p = CGPoint(x: x, y: y)
+            // A gap of more than five seconds (a pause, a lost signal) breaks the line.
+            if let previous, point.time - previous <= 5, let prior = previousPoint {
+                if dashboard { line.addQuadCurve(to: CGPoint(x: (prior.x + p.x) / 2, y: (prior.y + p.y) / 2), control: prior) }
+                else { line.addLine(to: p) }
+            } else { line.move(to: p) }
+            previous = point.time; previousPoint = p
+        }
+        if dashboard, let previousPoint { line.addLine(to: previousPoint) }
+        context.stroke(line, with: .color(Theme.heart), style: StrokeStyle(lineWidth: dashboard ? 3 : 2, lineCap: .round, lineJoin: .round))
     }
 
     @ViewBuilder private func interactionLayer(left: CGFloat, bars: [ProfileBar]) -> some View {

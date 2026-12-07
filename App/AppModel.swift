@@ -669,7 +669,7 @@ struct UploadConsent: Identifiable {
     private func noteEnginePause() {
         guard let engine, engine.phase == .paused, !pauseSideEffectsDone else { return }
         switch engine.pauseReason {
-        case .staleData?: pauseDeviceName = bluetooth.names[engine.session.configuration.resolvedPowerSource.deviceRole ?? .trainer]
+        case .staleData?: pauseDeviceName = bluetooth.names[engine.session.configuration.resolvedPowerSource.deviceRole]
         default: pauseDeviceName = nil
         }
         beginPauseSideEffects()

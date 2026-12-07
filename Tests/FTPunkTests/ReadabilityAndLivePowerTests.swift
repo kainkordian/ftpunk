@@ -24,7 +24,9 @@ import FTPunkStorage
         engine.receive(RideSample(time: Double(second), power: second < 30 ? 0 : 200, cadence: 90))
         engine.tick(at: Double(second))
     }
-    #expect(abs(try #require(engine.liveBestMinutePower) - 200 * 35 / 60) < 0.001)
+    let best: Double = try #require(engine.liveBestMinutePower)
+    let expected: Double = 200.0 * 35.0 / 60.0
+    #expect(abs(best - expected) < 0.001)
     var missing = RampEngine(configuration: try SessionConfiguration(warmupSeconds: 0))
     for second in 0...30 {
         missing.receive(RideSample(time: Double(second), power: 200, cadence: 90)); missing.tick(at: Double(second))

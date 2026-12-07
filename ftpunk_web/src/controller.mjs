@@ -84,7 +84,8 @@ export class RideController {
       this.elapsed = now - this.origin; this.engine.tick(this.elapsed);
       if (this.autoPauseEnabled && this.engine.session.training) {
         const power = this.engine.lastPower && this.elapsed - this.engine.lastPower.time <= 2 ? this.engine.lastPower.watts : null;
-        const action = this.autoPause.update({ time: this.elapsed, phase: this.engine.phase, power, canResume: this.engine.canResume(this.elapsed) });
+        const cadence = this.engine.lastCadence && this.elapsed - this.engine.lastCadence.time <= 2 ? this.engine.lastCadence.rpm : null;
+        const action = this.autoPause.update({ time: this.elapsed, phase: this.engine.phase, power, cadence, canResume: this.engine.canResume(this.elapsed) });
         if (action === 'pause') this.pauseTraining(); else if (action === 'resume') this.resumeTraining();
       }
       if (this.lastTrainerPower) this.warmth.add(this.lastTrainerPower);

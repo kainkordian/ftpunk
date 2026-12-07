@@ -225,13 +225,21 @@ test('A ramp target series covers warm-up, ramp and cool-down', () => {
   const c = configuration({ warmupSeconds: 60 }), s = rideSession({ configuration: c, events: [{ time: 0, message: 'Warm-up' }], rampStart: 60, rampEnd: 200, cooldownStart: 200, endedAtOffset: 260, outcome: 'finishedEarly' }), points = targetSeries(s);
   equal(points[0].watts, c.warmupPower); assert(points.some(p => p.time >= 60 && p.time <= 200 && p.watts === rampPower(c, 139))); equal(points.at(-1).watts, PRESETS[c.preset].cooldown);
 });
-test('Auto-pause pauses after 3 stopped seconds and resumes after 2 pedalled ones, never undoing a manual pause', () => {
+test('Auto-pause pauses after 2 stopped seconds and resumes after 2 pedalled ones, never undoing a manual pause', () => {
   const a = new AutoPause(), u = (time, phase, power, canResume = false) => a.update({ time, phase, power, canResume });
-  equal(u(0, 'riding', 0), null); equal(u(2.9, 'riding', 0), null); equal(u(3, 'riding', 0), 'pause'); equal(u(10, 'paused', 0), null);
+  equal(u(0, 'riding', 0), null); equal(u(1.9, 'riding', 0), null); equal(u(2, 'riding', 0), 'pause'); equal(u(10, 'paused', 0), null);
   equal(u(11, 'paused', 150, true), null); equal(u(12.9, 'paused', 150, true), null); equal(u(13, 'paused', 150, true), 'resume');
   const b = new AutoPause(); b.update({ time: 0, phase: 'riding', power: 0 }); b.update({ time: 2, phase: 'riding', power: 120 });
   equal(b.update({ time: 4, phase: 'riding', power: 0 }), null); equal(b.update({ time: 6, phase: 'riding', power: null }), null);
   const m = new AutoPause(); equal(m.update({ time: 0, phase: 'paused', power: 200, canResume: true }), null); equal(m.update({ time: 30, phase: 'paused', power: 200, canResume: true }), null);
+});
+test('Auto-pause counts the pedals\' residual watts and zero cadence as a stop, like native', () => {
+  // Assioma pedals report 1–2 W and repeat the last cadence for a few seconds after the last stroke (ride of 2026-12-05).
+  const r = new AutoPause(), u = (time, power, cadence) => r.update({ time, phase: 'riding', power, cadence, canResume: false });
+  equal(AutoPause.stoppedWatts, 10); equal(u(0, 2, 85), null); equal(u(1, 1, 85), null); equal(u(2, 1, 85), 'pause');
+  const c = new AutoPause(); equal(c.update({ time: 0, phase: 'riding', power: 80, cadence: 0 }), null); equal(c.update({ time: 2, phase: 'riding', power: 80, cadence: 0 }), 'pause');
+  const easy = new AutoPause(); for (let t = 0; t <= 10; t++) equal(easy.update({ time: t, phase: 'riding', power: 10, cadence: 40 }), null);
+  const missing = new AutoPause(); equal(missing.update({ time: 0, phase: 'riding', power: 100, cadence: null }), null); equal(missing.update({ time: 10, phase: 'riding', power: 100, cadence: null }), null);
 });
 
 test('Paused samples count in none of the ride figures', () => {

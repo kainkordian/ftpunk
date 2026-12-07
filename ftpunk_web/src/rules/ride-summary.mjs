@@ -135,16 +135,20 @@ export function targetSeries(session) {
   return points;
 }
 
-/** Pauses a workout after 3 s of no power and resumes after 2 s of pedalling again; a pause the rider made is never resumed by this. */
+/** Pauses a workout after 2 s of stopped pedals and resumes after 2 s of pedalling again; a pause the rider made is never resumed by this. */
 export class AutoPause {
-  static stopSeconds = 3; static startSeconds = 2;
+  /** Two seconds of near-zero power or zero cadence (mirrors native `AutoPause`). Pedals keep reporting a watt or two and repeat
+   * their last cadence for a few seconds after the last stroke, so power under `stoppedWatts` counts as a stop. */
+  static stopSeconds = 2; static startSeconds = 2; static stoppedWatts = 10;
   constructor() { this.reset(); }
   reset() { this.stoppedSince = null; this.pedallingSince = null; this.automatic = false; }
   /** @returns {'pause'|'resume'|null} */
-  update({ time, phase, power, canResume }) {
+  update({ time, phase, power, cadence = null, canResume }) {
     if (phase === 'riding') {
       this.pedallingSince = null;
-      if (!(power != null && power < 1)) { this.stoppedSince = null; this.automatic = false; return null; }
+      // A missing reading never counts as a stop; either reading at (near) zero does.
+      const stopped = (power != null && power < AutoPause.stoppedWatts) || (cadence != null && cadence <= 0);
+      if (!stopped) { this.stoppedSince = null; this.automatic = false; return null; }
       this.stoppedSince ??= time;
       if (time - this.stoppedSince >= AutoPause.stopSeconds) { this.automatic = true; return 'pause'; }
       return null;

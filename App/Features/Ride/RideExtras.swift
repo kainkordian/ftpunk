@@ -102,7 +102,10 @@ extension RideVisualInput {
     @MainActor init(model: AppModel, engine: RampEngine) {
         let session = engine.session, configuration = session.configuration, now = model.elapsed
         let training = session.training
-        let mode: RideVisualMode = training == nil ? .ftpTest : training?.kind == .workout ? .workout : engine.resumeResistance != nil ? .resistance : .freeERG
+        let mode: RideVisualMode
+        if training == nil { mode = .ftpTest }
+        else if training?.kind == .workout { mode = .workout }
+        else { mode = engine.resumeResistance != nil ? .resistance : .freeERG }
         let phaseSeconds = max(0, now - engine.phaseStartedAt)
         var ramp: Ramp?, step: Step?, target: Int?
         if training == nil {
